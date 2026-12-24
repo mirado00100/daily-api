@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "DailyApi": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:5080",
+      "launchUrl": "docs",
+      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" }
+    }
+  }
+}

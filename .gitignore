@@ -1,0 +1,31 @@
+
+# OS and editors -----------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+
+# Secrets (never commit) ---------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+secrets/
+
+# Claude Code personal settings ---------------------------------------------
+.claude/settings.local.json
+CLAUDE.local.md
+
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+coverage*.xml
+appsettings.*.local.json

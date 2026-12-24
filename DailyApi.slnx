@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/DailyApi/DailyApi.csproj" />
+  <Project Path="tests/DailyApi.Tests/DailyApi.Tests.csproj" />
+</Solution>
