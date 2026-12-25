@@ -1,5 +1,7 @@
 # Daily API
 
+[![CI](https://github.com/mirado00100/daily-api/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mirado00100/daily-api/actions/workflows/ci.yml)
+
 Everyday public data in one place, worldwide, with Madagascar as the default. Built with C# and .NET 11.
 
 | Domain | Status | Source |
