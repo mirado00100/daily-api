@@ -1,0 +1,19 @@
+# Ignore everything, then allow only what the build needs.
+# A new file, such as a .env with secrets, stays out of the image by default.
+*
+
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src/
+
+# Local build output and secrets, also inside src.
+**/bin/
+**/obj/
+**/.env*
+**/appsettings.*.local.json
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.user
