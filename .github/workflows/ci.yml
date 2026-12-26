@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 # A newer push to a feature branch or pull request replaces its older run.
-# Runs on the long-lived branches always finish.
+# On the long-lived branches, a run that has started always finishes.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/features/') }}
 
 jobs:
@@ -20,7 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
       - uses: actions/checkout@v7

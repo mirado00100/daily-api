@@ -46,7 +46,35 @@ Set them as environment variables, for example `Currency__CacheDuration=00:30:00
 | `Currency:RefreshWait` | `00:00:01` | How long a request waits for new rates when older ones are known |
 | `RateLimit:RequestsPerMinute` | `60` | Requests allowed per IPv4 address or IPv6 /64 network |
 
-Behind a proxy or load balancer, every request seems to come from the proxy's address. Configure forwarded headers before deploying there, or all users share one limit.
+The API needs no secrets and no database.
+
+## Deploy it
+
+Coolify builds the [Dockerfile](Dockerfile). In the application's settings:
+
+| Setting | Value |
+|---|---|
+| Build Pack | Dockerfile |
+| Base Directory | `/` |
+| Dockerfile Location | `/Dockerfile` |
+| Ports Exposes | `8080` |
+| Port mappings | None: only the proxy may reach the API |
+| Healthcheck in the dashboard | Off, to use the one in the Dockerfile |
+
+The proxy handles HTTPS. See [ADR 4](docs/adr/0004-run-as-a-container-behind-a-proxy.md) for how the API trusts it.
+
+To try the server's image on your computer, with [Buildx](https://github.com/docker/buildx) installed:
+
+```sh
+# Build for the server's processor, also on an ARM Mac
+docker buildx build --platform linux/amd64 --load -t daily-api .
+
+# Run it, reachable only from this computer
+docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 daily-api
+
+# In another terminal: prints "Healthy". On an ARM Mac, emulation makes the start take about 30 seconds.
+curl http://localhost:8080/health
+```
 
 ## Test it
 
