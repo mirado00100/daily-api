@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-A public, read-only API over public data sources: a portfolio demo and the backend of a mobile app.
+A public, read-only API over public data sources, for any client.
 
 ## Commands
 
@@ -13,6 +13,7 @@ A public, read-only API over public data sources: a portfolio demo and the backe
 - Before using a source, read its terms: they must allow a public API to pass the data on. Record the choice in `docs/adr/` and credit the source in the response.
 - Keep each source behind an interface. The API must still answer when a source is down.
 - Test through HTTP with `ApiFactory`, never with the internet. Write the failing test first.
-- Changes that break `/v1` go in `/v2`: installed mobile apps can't all be updated at once.
+- Changes that break `/v1` go in `/v2`: existing clients can't all be updated at once.
+- The API doesn't know who uses it. Never mention a specific consumer, such as a mobile app, in code or docs. State what a source requires of any consumer instead.
 - Ask before adding a package.
 - Leave staging, commits and pushes to the user. End each task with a proposed message, `type(domain): summary`.
