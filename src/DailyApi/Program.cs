@@ -16,15 +16,22 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
 // Numbers are only ever JSON numbers, so generated clients get a number type and not "number or string".
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
+builder.Services.AddProxyHeaders();
+builder.Services.AddHealthChecks();
 builder.Services.AddPerAddressRateLimit();
 builder.Services.AddCurrency();
 
 var app = builder.Build();
 
+// First, so that everything after it sees the visitor's address and scheme.
+// No HTTPS redirect here: the proxy does it, and a second one could loop.
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
 
+// Only says that the API runs. A source being down must not take the API offline.
+app.MapHealthChecks("/health");
 app.MapOpenApi();
 app.MapScalarApiReference("/docs");
 
