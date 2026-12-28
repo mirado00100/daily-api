@@ -32,7 +32,7 @@ curl 'http://localhost:5080/v1/currency/rates?base=EUR&quotes=MGA,USD'
 |---|---|
 | 200 | The rates. `stale` is `true` when these are the last known rates, because the source is down or slow. |
 | 400 | A currency code is invalid or unknown |
-| 429 | Too many requests from your address: wait for the time in the `Retry-After` header |
+| 429 | Too many requests from your address: wait for the time in the `Retry-After` header. The body can be plain text. |
 | 503 | The source can't be reached and no rates are known yet |
 
 ## Weather
@@ -49,7 +49,7 @@ Returns the current conditions, the next 48 hours and the next 7 days, in metric
 |---|---|
 | 200 | The weather. `stale` is `true` when this is the last known weather, because the source is down or slow, or its request limit is reached. |
 | 400 | A coordinate is invalid, or only one was given |
-| 429 | Too many requests from your address: wait for the time in the `Retry-After` header |
+| 429 | Too many requests from your address: wait for the time in the `Retry-After` header. The body can be plain text. |
 | 503 | No recent weather is known for this place and the source can't be asked now: wait for the time in the `Retry-After` header |
 
 ### Find a place
@@ -108,7 +108,7 @@ Set them as environment variables, for example `Currency__CacheDuration=00:30:00
 | `Weather:RetryDelay` | `00:01:00` | How long to leave the source alone after a failure |
 | `Weather:Timeout` | `00:00:05` | How long to wait for the source |
 | `Weather:RefreshWait` | `00:00:01` | How long a request waits for new data when older data is known |
-| `RateLimit:RequestsPerMinute` | `60` | Requests allowed per IPv4 address or IPv6 /64 network |
+| `RateLimit:RequestsPerMinute` | `60` | Requests allowed per IPv4 address or IPv6 /64 network. Behind Cloudflare, that is Cloudflare's address: see [Behind Cloudflare](#behind-cloudflare). |
 
 The API needs no secrets and no database. It doesn't log individual requests, because their addresses can hold a person's position.
 
@@ -126,6 +126,21 @@ Coolify builds the [Dockerfile](Dockerfile). In the application's settings:
 | Healthcheck in the dashboard | Off, to use the one in the Dockerfile |
 
 The proxy handles HTTPS. See [ADR 4](docs/adr/0004-run-as-a-container-behind-a-proxy.md) for how the API trusts it.
+
+### Behind Cloudflare
+
+The API then sees Cloudflare's addresses instead of the visitors', so Cloudflare must limit each visitor. [ADR 6](docs/adr/0006-cloudflare-in-front-of-the-server.md) gives the reasons.
+
+| Where | Setting |
+|---|---|
+| Cloudflare, rate limiting rule | URI path starts with `/v1/`: 30 requests per 10 seconds by IP, then block for 10 seconds |
+| Cloudflare, SSL/TLS mode | Full (strict), once the server has a valid certificate for every site under the domain |
+| Coolify, environment variable | `RateLimit__RequestsPerMinute=6000`, then redeploy |
+| Hosting provider's firewall | Ports 80 and 443 only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), IPv4 and IPv6. Keep your SSH rule separate: SSH doesn't go through Cloudflare. |
+
+Check from time to time that Cloudflare's address list hasn't changed and that the server's certificate still renews.
+
+### Try the image
 
 To try the server's image on your computer, with [Buildx](https://github.com/docker/buildx) installed:
 
