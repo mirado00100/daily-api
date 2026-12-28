@@ -37,10 +37,12 @@ All callers share one quota. Open-Meteo counts a request for more than 10 variab
 | Hour | 5,000 calls | 1,500 requests | 60% |
 | Day | 10,000 calls | 3,000 requests | 60% |
 
+- Weather and place search share these limits, because the terms don't mention separate quotas. A search counts as one request.
+- A search is reused for a day, and for up to 7 days when the search service is down, because places rarely change.
 - They are settings, and count any 60 seconds, 60 minutes or 24 hours, so there is no burst when a new day starts.
 - With weather cached for 15 minutes, a place requested nonstop uses 96 requests a day, so the daily limit covers about 31 such places.
 - At a limit, known places return their last weather for up to 6 hours, and others get a 503 with `Retry-After`. One heavy caller can still use up our share, but not get the API blocked.
-- After a timeout, a lost connection or an error status, all requests to Open-Meteo pause for one minute.
+- After a timeout, a lost connection or an error status, all requests to that service pause for one minute. Weather and place search pause separately, because they are different servers. When Open-Meteo answers that there were too many requests, both pause, because they share the quota.
 - The counts are in memory, so a restart sets them back to zero.
 
 ## Clock changes

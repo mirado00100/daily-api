@@ -38,19 +38,26 @@ internal static class WeatherEndpoints
         services.AddHttpClient(nameof(OpenMeteoSource), (provider, client) =>
             client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
         services.AddSingleton<IWeatherSource, OpenMeteoSource>();
-        services.AddSingleton<SourceGate>();
+        services.AddHttpClient(nameof(OpenMeteoPlaceSource), (provider, client) =>
+            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
+        services.AddSingleton<IPlaceSource, OpenMeteoPlaceSource>();
+        services.AddSingleton<SourceQuota>();
+        services.AddSingleton<PlaceCache>();
         services.AddSingleton<WeatherCache>();
         return services;
     }
 
-    public static void MapWeatherEndpoints(this IEndpointRouteBuilder routes) =>
-        routes.MapGroup("/weather").WithTags("Weather")
-            .MapGet("", GetWeatherAsync)
+    public static void MapWeatherEndpoints(this IEndpointRouteBuilder routes)
+    {
+        var weather = routes.MapGroup("/weather").WithTags("Weather");
+        weather.MapGet("", GetWeatherAsync)
             .WithName("GetWeather")
             .WithSummary("Get the weather of a place")
             .WithDescription(Description)
             .AddOpenApiOperationTransformer(DescribeCoordinatesAsNumbers)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        weather.MapPlaceEndpoints();
+    }
 
     private static async Task<Results<Ok<WeatherResponse>, ValidationProblem, ProblemHttpResult>> GetWeatherAsync(
         [FromQuery, Description("Latitude in decimal degrees, from -90 to 90. Give both coordinates, or neither for Antananarivo.")] string? latitude,
@@ -68,22 +75,18 @@ internal static class WeatherEndpoints
         }
 
         var lookup = await cache.GetAsync(coordinates, cancellationToken);
-        if (lookup.Weather is not { } cached)
+        if (lookup.Found is not { } cached)
         {
-            var seconds = Math.Max(1, (int)Math.Ceiling(lookup.RetryAfter.TotalSeconds));
-            response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-            return TypedResults.Problem(
-                "The weather of this place can't be retrieved now. Try again after the time in the Retry-After header.",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
+            return SourceUnavailable.Respond(response, lookup.RetryAfter, "The weather of this place can't be retrieved now.");
         }
 
         return TypedResults.Ok(new WeatherResponse(
             coordinates.Latitude,
             coordinates.Longitude,
-            cached.Forecast.TimeZone,
-            cached.Forecast.Current,
-            cached.Forecast.Hourly,
-            cached.Forecast.Daily,
+            cached.Value.TimeZone,
+            cached.Value.Current,
+            cached.Value.Hourly,
+            cached.Value.Daily,
             source.Credit,
             cached.RetrievedAt,
             cached.IsStale));

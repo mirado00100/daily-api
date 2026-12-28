@@ -7,7 +7,7 @@ Everyday public data in one place, worldwide, with Madagascar as the default. Bu
 | Domain | Status | Source |
 |---|---|---|
 | Currency exchange | Working | [Frankfurter](https://frankfurter.dev) |
-| Weather | Forecast working; place search and alerts planned | [Open-Meteo](https://open-meteo.com/) |
+| Weather | Forecast and place search working; alerts planned | [Open-Meteo](https://open-meteo.com/), [GeoNames](https://www.geonames.org/) |
 | News, job offers | Planned | |
 
 ## Run it
@@ -52,11 +52,21 @@ Returns the current conditions, the next 48 hours and the next 7 days, in metric
 | 429 | Too many requests from your address: wait for the time in the `Retry-After` header |
 | 503 | No recent weather is known for this place and the source can't be asked now: wait for the time in the `Retry-After` header |
 
-If you use this data, its source requires that you:
+### Find a place
+
+```sh
+curl 'http://localhost:5080/v1/weather/places?name=Tamatave'
+```
+
+Returns up to 10 matches with their coordinates, to use in `/v1/weather`. `name` takes 2 to 100 characters. `language` is `fr` by default, or `en`: write the name in that language. The statuses mean the same as above, and no match is a 200 with an empty list.
+
+### What the sources require
+
+If you use this data, its sources require that you:
 
 - use it for non-commercial purposes only: a product with ads or subscriptions counts as commercial;
-- show a link next to it, for example `<a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>`;
-- link to its licence, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and say if you changed the data.
+- show a link next to it, for example `<a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>`, and one to `https://www.geonames.org/` next to places;
+- link to their licence, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and say if you changed the data.
 
 ## Settings
 
@@ -71,12 +81,15 @@ Set them as environment variables, for example `Currency__CacheDuration=00:30:00
 | `Weather:CacheDuration` | `00:15:00` | How long a place's weather is reused |
 | `Weather:MaxStaleAge` | `06:00:00` | How old the last known weather may be when the source fails |
 | `Weather:MaxCachedPlaces` | `1000` | How many places are remembered. When full, the least recently used one is dropped. |
-| `Weather:MaxSourceRequestsPerMinute` | `200` | Requests we send to Open-Meteo in any minute. [ADR 5](docs/adr/0005-open-meteo-and-official-alerts-for-weather.md) explains the three limits. |
+| `Weather:PlacesCacheDuration` | `1.00:00:00` | How long the places found by a search are reused (1 day) |
+| `Weather:PlacesMaxStaleAge` | `7.00:00:00` | How old the last known places may be when the source fails (7 days) |
+| `Weather:MaxCachedSearches` | `1000` | How many place searches are remembered. When full, the least recently used one is dropped. |
+| `Weather:MaxSourceRequestsPerMinute` | `200` | Requests we send to Open-Meteo in any minute, for weather and places together. [ADR 5](docs/adr/0005-open-meteo-and-official-alerts-for-weather.md) explains the three limits. |
 | `Weather:MaxSourceRequestsPerHour` | `1500` | The same, in any hour |
 | `Weather:MaxSourceRequestsPerDay` | `3000` | The same, in any 24 hours |
 | `Weather:RetryDelay` | `00:01:00` | How long to leave the source alone after a failure |
 | `Weather:Timeout` | `00:00:05` | How long to wait for the source |
-| `Weather:RefreshWait` | `00:00:01` | How long a request waits for new weather when older weather is known |
+| `Weather:RefreshWait` | `00:00:01` | How long a request waits for new data when older data is known |
 | `RateLimit:RequestsPerMinute` | `60` | Requests allowed per IPv4 address or IPv6 /64 network |
 
 The API needs no secrets and no database. It doesn't log individual requests, because their addresses can hold a person's position.

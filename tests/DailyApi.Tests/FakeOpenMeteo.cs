@@ -6,11 +6,23 @@ using System.Text.Json.Nodes;
 
 namespace DailyApi.Tests;
 
-/// <summary>Stands in for Open-Meteo. Its default answer starts at the hour <see cref="FakeClock"/> starts at.</summary>
+/// <summary>Stands in for Open-Meteo. Its default answer is a forecast that starts at the hour <see cref="FakeClock"/> starts at.</summary>
 internal sealed class FakeOpenMeteo : HttpMessageHandler
 {
     private static readonly TimeSpan Offset = TimeSpan.FromHours(3);
     private static readonly DateTimeOffset Now = new(2026, 12, 24, 18, 0, 0, Offset);
+
+    /// <summary>An answer of the place search, in French. Open-Meteo leaves out what it doesn't know.</summary>
+    public const string Places = """
+        {
+          "results": [
+            {"id":2988507,"name":"Paris","latitude":48.85341,"longitude":2.3488,"feature_code":"PPLC","country_code":"FR","timezone":"Europe/Paris","country":"France","admin1":"Île-de-France"},
+            {"id":4717560,"name":"Paris","latitude":33.66094,"longitude":-95.55551,"feature_code":"PPLA2","country_code":"US","timezone":"America/Chicago","country":"États-Unis","admin1":"Texas"},
+            {"id":1880251,"name":"Singapour","latitude":1.28967,"longitude":103.85007,"feature_code":"PPLC","country_code":"SG","timezone":"Asia/Singapore","country":"Singapour"}
+          ],
+          "generationtime_ms": 0.5
+        }
+        """;
 
     private const int HourlyRows = 50;
 

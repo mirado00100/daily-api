@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Text.Json.Serialization;
 
 namespace DailyApi.Weather;
@@ -18,12 +17,8 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
     private const long SecondsInAnHour = 60 * 60;
     private const long SecondsInADay = 24 * SecondsInAnHour;
 
-    public WeatherSourceCredit Credit { get; } = new(
-        "Open-Meteo",
-        new Uri("https://open-meteo.com/"),
-        "CC BY 4.0",
-        new Uri("https://creativecommons.org/licenses/by/4.0/"),
-        "Fields renamed and regrouped, and weather codes replaced with condition names.");
+    public WeatherSourceCredit Credit { get; } =
+        OpenMeteo.CreditFor("Fields renamed and regrouped, and weather codes replaced with condition names.");
 
     public async Task<WeatherForecast> GetForecastAsync(Coordinates coordinates, CancellationToken cancellationToken)
     {
@@ -39,13 +34,9 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
         // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new WeatherSourceException("Open-Meteo gave no usable forecast.", AffectsAllPlaces(exception), exception);
+            throw new WeatherSourceException("Open-Meteo gave no usable forecast.", OpenMeteo.Classify(exception), exception);
         }
     }
-
-    /// <summary>A timeout, a lost connection or an error status, except one that blames our request.</summary>
-    private static bool AffectsAllPlaces(Exception exception) =>
-        exception is OperationCanceledException or IOException or HttpRequestException { StatusCode: not HttpStatusCode.BadRequest };
 
     private static WeatherForecast ReadForecast(Answer? answer)
     {

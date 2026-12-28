@@ -2,8 +2,8 @@ using Microsoft.Extensions.Options;
 
 namespace DailyApi.Weather;
 
-/// <summary>Decides when the source may be asked: within its quota, and not while it is failing. See docs/adr/0005.</summary>
-internal sealed partial class SourceGate(TimeProvider time, IOptions<WeatherOptions> options, ILogger<SourceGate> logger)
+/// <summary>Keeps all requests to Open-Meteo, for weather and places together, within its quota. See docs/adr/0005.</summary>
+internal sealed partial class SourceQuota(TimeProvider time, IOptions<WeatherOptions> options, ILogger<SourceQuota> logger)
 {
     private readonly (int Limit, TimeSpan Period)[] _limits =
     [
@@ -19,7 +19,7 @@ internal sealed partial class SourceGate(TimeProvider time, IOptions<WeatherOpti
 
     /// <summary>Counts a request if one is allowed now.</summary>
     /// <returns><c>null</c> when allowed, or else when to try again.</returns>
-    public DateTimeOffset? TryEnter()
+    public DateTimeOffset? TryTake()
     {
         lock (_deciding)
         {
@@ -47,7 +47,7 @@ internal sealed partial class SourceGate(TimeProvider time, IOptions<WeatherOpti
         }
     }
 
-    /// <summary>Leaves the source alone for a while, whatever the place.</summary>
+    /// <summary>Stops all requests for a while, after Open-Meteo says there were too many.</summary>
     public void Pause()
     {
         lock (_deciding)
@@ -60,6 +60,6 @@ internal sealed partial class SourceGate(TimeProvider time, IOptions<WeatherOpti
     private DateTimeOffset FindWhenAllowed(int limit, TimeSpan period) =>
         _requests.Count < limit ? DateTimeOffset.MinValue : _requests[^limit] + period;
 
-    [LoggerMessage(LogLevel.Warning, "Weather source request limit reached, next request at {AllowedAt}")]
+    [LoggerMessage(LogLevel.Warning, "Open-Meteo request limit reached, next request at {AllowedAt}")]
     private partial void LogLimitReached(DateTimeOffset allowedAt);
 }
