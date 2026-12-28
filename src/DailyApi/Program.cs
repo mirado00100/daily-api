@@ -1,11 +1,14 @@
 using DailyApi;
 using DailyApi.Currency;
+using DailyApi.Weather;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.TryAddSingleton(TimeProvider.System);
+// ASP.NET logs the full address of each request, and weather requests can hold a person's position.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
 {
@@ -20,6 +23,7 @@ builder.Services.AddProxyHeaders();
 builder.Services.AddHealthChecks();
 builder.Services.AddPerAddressRateLimit();
 builder.Services.AddCurrency();
+builder.Services.AddWeather();
 
 var app = builder.Build();
 
@@ -39,5 +43,6 @@ var v1 = app.MapGroup("/v1")
     .RequireRateLimiting(RateLimiting.PolicyName)
     .ProducesProblem(StatusCodes.Status429TooManyRequests);
 v1.MapCurrencyEndpoints();
+v1.MapWeatherEndpoints();
 
 app.Run();

@@ -7,7 +7,8 @@ Everyday public data in one place, worldwide, with Madagascar as the default. Bu
 | Domain | Status | Source |
 |---|---|---|
 | Currency exchange | Working | [Frankfurter](https://frankfurter.dev) |
-| Weather, news, job offers | Planned | |
+| Weather | Forecast working; place search and alerts planned | [Open-Meteo](https://open-meteo.com/) |
+| News, job offers | Planned | |
 
 ## Run it
 
@@ -34,6 +35,29 @@ curl 'http://localhost:5080/v1/currency/rates?base=EUR&quotes=MGA,USD'
 | 429 | Too many requests from your address: wait for the time in the `Retry-After` header |
 | 503 | The source can't be reached and no rates are known yet |
 
+## Weather
+
+```sh
+curl 'http://localhost:5080/v1/weather?latitude=48.85&longitude=2.35'
+```
+
+Returns the current conditions, the next 48 hours and the next 7 days, in metric units. Without coordinates, it returns Antananarivo.
+
+**Clock changes:** every time is an exact moment, written with the place's current UTC offset. After a clock change within the 7 days, the local hour shown is one hour off. For the exact local hour, convert the time with `timeZone`.
+
+| Status | Meaning |
+|---|---|
+| 200 | The weather. `stale` is `true` when this is the last known weather, because the source is down or slow, or its request limit is reached. |
+| 400 | A coordinate is invalid, or only one was given |
+| 429 | Too many requests from your address: wait for the time in the `Retry-After` header |
+| 503 | No recent weather is known for this place and the source can't be asked now: wait for the time in the `Retry-After` header |
+
+If you use this data, its source requires that you:
+
+- use it for non-commercial purposes only: a product with ads or subscriptions counts as commercial;
+- show a link next to it, for example `<a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>`;
+- link to its licence, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and say if you changed the data.
+
 ## Settings
 
 Set them as environment variables, for example `Currency__CacheDuration=00:30:00`.
@@ -44,9 +68,18 @@ Set them as environment variables, for example `Currency__CacheDuration=00:30:00
 | `Currency:RetryDelay` | `00:01:00` | How long to leave the source alone after a failure |
 | `Currency:Timeout` | `00:00:05` | How long to wait for the source |
 | `Currency:RefreshWait` | `00:00:01` | How long a request waits for new rates when older ones are known |
+| `Weather:CacheDuration` | `00:15:00` | How long a place's weather is reused |
+| `Weather:MaxStaleAge` | `06:00:00` | How old the last known weather may be when the source fails |
+| `Weather:MaxCachedPlaces` | `1000` | How many places are remembered. When full, the least recently used one is dropped. |
+| `Weather:MaxSourceRequestsPerMinute` | `200` | Requests we send to Open-Meteo in any minute. [ADR 5](docs/adr/0005-open-meteo-and-official-alerts-for-weather.md) explains the three limits. |
+| `Weather:MaxSourceRequestsPerHour` | `1500` | The same, in any hour |
+| `Weather:MaxSourceRequestsPerDay` | `3000` | The same, in any 24 hours |
+| `Weather:RetryDelay` | `00:01:00` | How long to leave the source alone after a failure |
+| `Weather:Timeout` | `00:00:05` | How long to wait for the source |
+| `Weather:RefreshWait` | `00:00:01` | How long a request waits for new weather when older weather is known |
 | `RateLimit:RequestsPerMinute` | `60` | Requests allowed per IPv4 address or IPv6 /64 network |
 
-The API needs no secrets and no database.
+The API needs no secrets and no database. It doesn't log individual requests, because their addresses can hold a person's position.
 
 ## Deploy it
 

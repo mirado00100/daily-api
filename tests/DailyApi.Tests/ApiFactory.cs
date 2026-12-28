@@ -7,12 +7,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DailyApi.Tests;
 
-/// <summary>Runs the real API in memory, with a fake Frankfurter and a clock the test controls.</summary>
+/// <summary>Runs the real API in memory, with fake sources and a clock the test controls.</summary>
 internal sealed class ApiFactory(params (string Key, string Value)[] settings) : WebApplicationFactory<Program>
 {
     public const string ClientIpHeader = "Test-Client-Ip";
 
     public FakeFrankfurter Frankfurter { get; } = new();
+
+    public FakeOpenMeteo OpenMeteo { get; } = new();
 
     public FakeClock Clock { get; } = new();
 
@@ -27,6 +29,7 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         {
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => Frankfurter));
+            services.AddHttpClient("OpenMeteoSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteo);
             services.AddSingleton<IStartupFilter, ClientIpFilter>();
         });
     }
