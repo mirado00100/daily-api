@@ -1,18 +1,12 @@
 using System.ComponentModel;
-using System.Globalization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Options;
-using Microsoft.OpenApi;
 
 namespace DailyApi.Weather;
 
 internal static class WeatherEndpoints
 {
-    private const double MaxLatitude = 90;
-    private const double MaxLongitude = 180;
-
     private const string Description = """
         Current conditions, the next 48 hours and the next 7 days, in metric units. Conditions come from weather models, not from a station at the place.
 
@@ -27,8 +21,6 @@ internal static class WeatherEndpoints
         - link to its licence, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and say if you changed the data.
         """;
 
-    private static readonly Coordinates Antananarivo = new(-18.91, 47.54);
-
     public static IServiceCollection AddWeather(this IServiceCollection services)
     {
         services.AddOptions<WeatherOptions>()
@@ -41,6 +33,15 @@ internal static class WeatherEndpoints
         services.AddHttpClient(nameof(OpenMeteoPlaceSource), (provider, client) =>
             client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
         services.AddSingleton<IPlaceSource, OpenMeteoPlaceSource>();
+        services.AddHttpClient(nameof(MeteoMadagascarSource), (provider, client) =>
+        {
+            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout;
+            client.MaxResponseContentBufferSize = MeteoMadagascarSource.MaxFileSize;
+        })
+        // A redirect could lead outside the feeds' folders, where nothing says that an alert is official.
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        services.AddSingleton<IAlertSource, MeteoMadagascarSource>();
+        services.AddSingleton<AlertCache>();
         services.AddSingleton<SourceQuota>();
         services.AddSingleton<PlaceCache>();
         services.AddSingleton<WeatherCache>();
@@ -54,26 +55,28 @@ internal static class WeatherEndpoints
             .WithName("GetWeather")
             .WithSummary("Get the weather of a place")
             .WithDescription(Description)
-            .AddOpenApiOperationTransformer(DescribeCoordinatesAsNumbers)
+            .AddOpenApiOperationTransformer(PositionQuery.Describe)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         weather.MapPlaceEndpoints();
+        weather.MapAlertEndpoints();
     }
 
     private static async Task<Results<Ok<WeatherResponse>, ValidationProblem, ProblemHttpResult>> GetWeatherAsync(
-        [FromQuery, Description("Latitude in decimal degrees, from -90 to 90. Give both coordinates, or neither for Antananarivo.")] string? latitude,
-        [FromQuery, Description("Longitude in decimal degrees, from -180 to 180. Give both coordinates, or neither for Antananarivo.")] string? longitude,
+        [FromQuery, Description(PositionQuery.LatitudeDescription)] string? latitude,
+        [FromQuery, Description(PositionQuery.LongitudeDescription)] string? longitude,
         WeatherCache cache,
         IWeatherSource source,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
-        var coordinates = ReadCoordinates(latitude, longitude, errors);
+        var position = PositionQuery.Read(latitude, longitude, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
+        var coordinates = new Coordinates(position.Latitude, position.Longitude);
         var lookup = await cache.GetAsync(coordinates, cancellationToken);
         if (lookup.Found is not { } cached)
         {
@@ -90,48 +93,5 @@ internal static class WeatherEndpoints
             source.Credit,
             cached.RetrievedAt,
             cached.IsStale));
-    }
-
-    /// <summary>They are read as text to explain what is wrong with them, but clients must see numbers.</summary>
-    private static Task DescribeCoordinatesAsNumbers(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
-    {
-        foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? [])
-        {
-            var max = parameter.Name == "latitude" ? MaxLatitude : MaxLongitude;
-            parameter.Schema = new OpenApiSchema
-            {
-                Type = JsonSchemaType.Number,
-                Format = "double",
-                Minimum = (-max).ToString(CultureInfo.InvariantCulture),
-                Maximum = max.ToString(CultureInfo.InvariantCulture),
-            };
-        }
-
-        return Task.CompletedTask;
-    }
-
-    private static Coordinates ReadCoordinates(string? latitude, string? longitude, Dictionary<string, string[]> errors) =>
-        string.IsNullOrWhiteSpace(latitude) && string.IsNullOrWhiteSpace(longitude)
-            ? Antananarivo
-            : new Coordinates(
-                ReadDegrees(latitude, "latitude", MaxLatitude, errors),
-                ReadDegrees(longitude, "longitude", MaxLongitude, errors));
-
-    private static double ReadDegrees(string? text, string parameter, double max, Dictionary<string, string[]> errors)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            errors[parameter] = ["Give both latitude and longitude, or neither."];
-            return 0;
-        }
-
-        // The comparison also refuses NaN, which is neither above nor below anything.
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees) && degrees >= -max && degrees <= max)
-        {
-            return degrees;
-        }
-
-        errors[parameter] = [string.Create(CultureInfo.InvariantCulture, $"'{text}' is not a number from {-max} to {max}, such as 47.54.")];
-        return 0;
     }
 }

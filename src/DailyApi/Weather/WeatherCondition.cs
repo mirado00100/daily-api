@@ -1,10 +1,9 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace DailyApi.Weather;
 
 /// <summary>Our own conditions, so that changing the source never changes them. Sent as "light-rain".</summary>
-[JsonConverter(typeof(WeatherConditionConverter))]
+[JsonConverter(typeof(KebabCaseEnumConverter<WeatherCondition>))]
 internal enum WeatherCondition
 {
     Unknown,
@@ -37,6 +36,3 @@ internal enum WeatherCondition
     ThunderstormHail,
     ThunderstormHeavyHail,
 }
-
-internal sealed class WeatherConditionConverter()
-    : JsonStringEnumConverter<WeatherCondition>(JsonNamingPolicy.KebabCaseLower);

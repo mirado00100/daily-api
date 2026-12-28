@@ -28,6 +28,14 @@ internal sealed class WeatherOptions
     [Range(1, 100_000)]
     public int MaxCachedSearches { get; set; } = 1000;
 
+    /// <summary>How long alerts are reused before reading the feeds again.</summary>
+    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
+    public TimeSpan AlertsCacheDuration { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How old the last known alerts may be and still be returned when the source fails. Short, because "no alert" can become dangerous.</summary>
+    [Range(typeof(TimeSpan), "00:00:01", "06:00:00")]
+    public TimeSpan AlertsMaxStaleAge { get; set; } = TimeSpan.FromHours(1);
+
     /// <summary>How long to leave the source alone after it fails, or one request alone when only its answer is unusable.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(1);

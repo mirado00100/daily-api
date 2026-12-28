@@ -34,7 +34,7 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
         // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new WeatherSourceException("Open-Meteo gave no usable forecast.", OpenMeteo.Classify(exception), exception);
+            throw new WeatherSourceException("Open-Meteo gave no usable forecast.", SourceFailures.Classify(exception), exception);
         }
     }
 

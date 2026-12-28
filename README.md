@@ -7,7 +7,7 @@ Everyday public data in one place, worldwide, with Madagascar as the default. Bu
 | Domain | Status | Source |
 |---|---|---|
 | Currency exchange | Working | [Frankfurter](https://frankfurter.dev) |
-| Weather | Forecast and place search working; alerts planned | [Open-Meteo](https://open-meteo.com/), [GeoNames](https://www.geonames.org/) |
+| Weather | Working | [Open-Meteo](https://open-meteo.com/), [GeoNames](https://www.geonames.org/), [Météo Madagascar](http://www.meteomadagascar.mg/) |
 | News, job offers | Planned | |
 
 ## Run it
@@ -60,9 +60,25 @@ curl 'http://localhost:5080/v1/weather/places?name=Tamatave'
 
 Returns up to 10 matches with their coordinates, to use in `/v1/weather`. `name` takes 2 to 100 characters. `language` is `fr` by default, or `en`: write the name in that language. The statuses mean the same as above, and no match is a 200 with an empty list.
 
+### Get the official alerts
+
+```sh
+curl 'http://localhost:5080/v1/weather/alerts?latitude=-25.03&longitude=46.99'
+```
+
+Returns the alerts of Météo Madagascar for that exact position, or for Antananarivo without coordinates. Those in the requested `language` (`fr` by default, or `en`) come first. They are never translated.
+
+| Answer | Meaning |
+|---|---|
+| 200, `alerts` is empty | No alert is in force or announced there |
+| 200, `covered` is `false` and `alerts` is `null` | Outside Madagascar: we don't know |
+| 503 | The source can't be read: we don't know. Wait for the time in the `Retry-After` header. |
+
+This is not a warning system: alerts can arrive late or be missing. Always follow the official services.
+
 ### What the sources require
 
-If you use this data, its sources require that you:
+Alerts are in the public domain. If you use the weather or places, their sources require that you:
 
 - use it for non-commercial purposes only: a product with ads or subscriptions counts as commercial;
 - show a link next to it, for example `<a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>`, and one to `https://www.geonames.org/` next to places;
@@ -84,6 +100,8 @@ Set them as environment variables, for example `Currency__CacheDuration=00:30:00
 | `Weather:PlacesCacheDuration` | `1.00:00:00` | How long the places found by a search are reused (1 day) |
 | `Weather:PlacesMaxStaleAge` | `7.00:00:00` | How old the last known places may be when the source fails (7 days) |
 | `Weather:MaxCachedSearches` | `1000` | How many place searches are remembered. When full, the least recently used one is dropped. |
+| `Weather:AlertsCacheDuration` | `00:05:00` | How long alerts are reused |
+| `Weather:AlertsMaxStaleAge` | `01:00:00` | How old the last known alerts may be when the source fails |
 | `Weather:MaxSourceRequestsPerMinute` | `200` | Requests we send to Open-Meteo in any minute, for weather and places together. [ADR 5](docs/adr/0005-open-meteo-and-official-alerts-for-weather.md) explains the three limits. |
 | `Weather:MaxSourceRequestsPerHour` | `1500` | The same, in any hour |
 | `Weather:MaxSourceRequestsPerDay` | `3000` | The same, in any 24 hours |

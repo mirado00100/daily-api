@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
@@ -11,7 +10,6 @@ internal static class PlaceEndpoints
 {
     private const int MinNameLength = 2;
     private const int MaxNameLength = 100;
-    private const string DefaultLanguage = "fr";
 
     private const string Description = """
         Finds places by name, with the coordinates to ask for their weather. Two letters match a whole name, and three or more match the beginning of one. Add a country or region after a comma to narrow the search, such as `Paris, Texas`.
@@ -29,14 +27,13 @@ internal static class PlaceEndpoints
         - link to their licence, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and say if you changed the data.
         """;
 
-    private static readonly string[] Languages = [DefaultLanguage, "en"];
-
     public static void MapPlaceEndpoints(this IEndpointRouteBuilder weather) =>
         weather.MapGet("/places", GetPlacesAsync)
             .WithName("GetWeatherPlaces")
             .WithSummary("Find a place by name")
             .WithDescription(Description)
-            .AddOpenApiOperationTransformer(DescribeLimits)
+            .AddOpenApiOperationTransformer(DescribeName)
+            .AddOpenApiOperationTransformer(LanguageQuery.Describe)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
     private static async Task<Results<Ok<PlacesResponse>, ValidationProblem, ProblemHttpResult>> GetPlacesAsync(
@@ -47,10 +44,9 @@ internal static class PlaceEndpoints
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        var search = new PlaceSearch(
-            string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
-            string.IsNullOrWhiteSpace(language) ? DefaultLanguage : language.Trim().ToLowerInvariant());
-        if (FindProblems(search) is { Count: > 0 } errors)
+        var errors = new Dictionary<string, string[]>();
+        var search = new PlaceSearch(ReadName(name, errors), LanguageQuery.Read(language, errors));
+        if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
@@ -61,41 +57,24 @@ internal static class PlaceEndpoints
             : SourceUnavailable.Respond(response, lookup.RetryAfter, "Places can't be searched now.");
     }
 
-    private static Dictionary<string, string[]> FindProblems(PlaceSearch search)
+    private static string ReadName(string? text, Dictionary<string, string[]> errors)
     {
-        var errors = new Dictionary<string, string[]>();
-        if (search.Name.Length is < MinNameLength or > MaxNameLength)
+        var name = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (name.Length is < MinNameLength or > MaxNameLength)
         {
             errors["name"] = [$"Give a name of {MinNameLength} to {MaxNameLength} characters."];
         }
 
-        if (!Languages.Contains(search.Language, StringComparer.Ordinal))
-        {
-            errors["language"] = [$"'{search.Language}' is not available. Use {string.Join(" or ", Languages)}."];
-        }
-
-        return errors;
+        return name;
     }
 
-    /// <summary>Both are read as optional text to explain what is wrong with them, but clients must see the limits.</summary>
-    private static Task DescribeLimits(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    /// <summary>The name is read as optional text to explain what is wrong with it, but clients must see the limits.</summary>
+    private static Task DescribeName(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
-        foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? [])
+        if (operation.Parameters?.OfType<OpenApiParameter>().FirstOrDefault(parameter => parameter.Name == "name") is { } name)
         {
-            if (parameter.Name == "name")
-            {
-                parameter.Required = true;
-                parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, MinLength = MinNameLength, MaxLength = MaxNameLength };
-            }
-            else
-            {
-                parameter.Schema = new OpenApiSchema
-                {
-                    Type = JsonSchemaType.String,
-                    Enum = [.. Languages.Select(language => (JsonNode)language)],
-                    Default = DefaultLanguage,
-                };
-            }
+            name.Required = true;
+            name.Schema = new OpenApiSchema { Type = JsonSchemaType.String, MinLength = MinNameLength, MaxLength = MaxNameLength };
         }
 
         return Task.CompletedTask;

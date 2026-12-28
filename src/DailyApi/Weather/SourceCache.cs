@@ -8,7 +8,7 @@ internal abstract partial class SourceCache<TKey, T>(
     string sourceName,
     CacheRules rules,
     WeatherOptions options,
-    SourceQuota quota,
+    SourceQuota? quota,
     TimeProvider time,
     ILogger logger)
     where TKey : struct, IEquatable<TKey>
@@ -101,7 +101,7 @@ internal abstract partial class SourceCache<TKey, T>(
 
     private async Task RefreshAsync(Entry entry, CancellationToken cancellationToken)
     {
-        if ((FindPauseEnd() ?? quota.TryTake()) is { } allowedAt)
+        if ((FindPauseEnd() ?? quota?.TryTake()) is { } allowedAt)
         {
             entry.State = entry.State with { NextAttempt = allowedAt };
             return;
@@ -116,11 +116,11 @@ internal abstract partial class SourceCache<TKey, T>(
         }
         catch (WeatherSourceException exception)
         {
-            if (exception.Failure == SourceFailure.QuotaExceeded)
+            if (exception.Failure == SourceFailure.QuotaExceeded && quota is not null)
             {
                 quota.Pause();
             }
-            else if (exception.Failure == SourceFailure.WholeService)
+            else if (exception.Failure != SourceFailure.ThisRequest)
             {
                 Pause();
             }

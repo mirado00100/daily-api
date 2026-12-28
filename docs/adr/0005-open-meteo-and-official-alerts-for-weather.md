@@ -17,14 +17,14 @@ The weather domain needs current conditions, an hourly and a daily forecast, pla
 
 - Use Open-Meteo for weather and place search.
 - Use Météo Madagascar's feeds for alerts. The first version covers Madagascar only. Other countries are added one by one, after their terms are read.
-- Never create an alert from forecast figures, and never translate one. An alert missing in the requested language is returned in the other, and the response says which language it is in.
+- Never create an alert from forecast figures, and never translate one. Return the alerts of both feeds, those in the requested language first, and say which language each is in.
 
 ## Consequences
 
 - Responses credit Open-Meteo, link to its licence and say that the data was changed. Place search also credits GeoNames.
 - Current conditions come from weather models, not from a station at that place.
 - Alerts must separate "no active alert", "country not covered" and "source unavailable". One empty list for all three could make someone think they are safe.
-- The French alert feed was empty on 2026-12-28 while the English one had 17 alerts, so French speakers will often receive English text.
+- The French alert feed has published nothing since 2023, while the English one had 17 alerts on 2026-12-28. French speakers will receive English text until that changes.
 - Open-Meteo's free service promises no uptime. It is open source and can be self-hosted if that becomes a problem.
 
 ## Staying within Open-Meteo's quota
@@ -44,6 +44,16 @@ All callers share one quota. Open-Meteo counts a request for more than 10 variab
 - At a limit, known places return their last weather for up to 6 hours, and others get a 503 with `Retry-After`. One heavy caller can still use up our share, but not get the API blocked.
 - After a timeout, a lost connection or an error status, all requests to that service pause for one minute. Weather and place search pause separately, because they are different servers. When Open-Meteo answers that there were too many requests, both pause, because they share the quota.
 - The counts are in memory, so a restart sets them back to zero.
+
+## Reading the alerts
+
+- An alert that can't be read makes the whole answer unknown: the last known alerts for up to an hour, then a 503. One permanently broken alert blocks the endpoint until it leaves the feed. We prefer that to a false "no alert".
+- A slow or failing French feed never blocks the English one, because it has been silent for years. Its last known alerts are used for up to an hour, then left out.
+- Alerts from both feeds are all returned, since nothing reliable links the two versions of one alert. The same alert can appear twice.
+- Replaced, cancelled, test and expired alerts are left out. Alerts announced for later are kept.
+- An alert without a mapped area applies to all of Madagascar, and one without an end date is kept for 24 hours after it was sent or after the event starts, whichever is later.
+- The area we call covered is a simple outline of Madagascar and its seas, drawn by hand around the areas of real alerts, without Mayotte, the Comoros or Réunion.
+- Links in a feed are followed only inside that feed's own folder, and redirects are refused.
 
 ## Clock changes
 

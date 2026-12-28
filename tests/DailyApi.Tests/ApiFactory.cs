@@ -18,6 +18,8 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
 
     public FakeOpenMeteo OpenMeteoPlaces { get; } = new() { Respond = _ => FakeOpenMeteo.Json(FakeOpenMeteo.Places) };
 
+    public FakeAlertFeeds AlertFeeds { get; } = new();
+
     public FakeClock Clock { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -33,6 +35,7 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
             services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => Frankfurter));
             services.AddHttpClient("OpenMeteoSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteo);
             services.AddHttpClient("OpenMeteoPlaceSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteoPlaces);
+            services.AddHttpClient("MeteoMadagascarSource").ConfigurePrimaryHttpMessageHandler(() => AlertFeeds);
             services.AddSingleton<IStartupFilter, ClientIpFilter>();
         });
     }
