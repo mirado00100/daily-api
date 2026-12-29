@@ -8,9 +8,10 @@ namespace DailyApi.Weather;
 /// Anything unclear in it is an error: skipping an alert could make someone think they are safe.
 /// </summary>
 /// <param name="Id">Identifier that later messages use to update or cancel this one.</param>
+/// <param name="Sent">When it was sent. Null for a test or a message for a restricted group.</param>
 /// <param name="Replaces">Identifiers of the alerts that this one updates or cancels.</param>
 /// <param name="Alerts">One for each language. Empty for a cancellation, a test or a message for a restricted group.</param>
-internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IReadOnlyList<MappedAlert> Alerts)
+internal sealed record CapMessage(string Id, DateTimeOffset? Sent, IReadOnlyList<string> Replaces, IReadOnlyList<MappedAlert> Alerts)
 {
     private const int FewestPolygonPoints = 4;
 
@@ -29,7 +30,7 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
         if (RequireOneOf(alert, "status", Statuses) != "Actual" || RequireOneOf(alert, "scope", Scopes) != "Public")
         {
             // Nobody will see it, so nothing in it may block the real alerts.
-            return new CapMessage(id, [], []);
+            return new CapMessage(id, null, [], []);
         }
 
         var sent = ReadDate(alert, "sent") ?? throw new InvalidDataException("The alert has no date.");
@@ -43,9 +44,14 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
 
         return new CapMessage(
             id,
+            sent,
             type is "Update" or "Cancel" ? [.. ReadReplaced(alert)] : [],
             isCurrent ? [.. details.Select(info => ReadDetails(info, id, sent, defaultLanguage))] : []);
     }
+
+    /// <summary>An update can have the same identifier as the alert it replaces. Then only the older one is out of date.</summary>
+    public bool MakesObsolete(CapMessage other) =>
+        Replaces.Contains(other.Id, StringComparer.Ordinal) && (other.Id != Id || other.Sent < Sent);
 
     private static MappedAlert ReadDetails(XElement info, string id, DateTimeOffset sent, string defaultLanguage)
     {

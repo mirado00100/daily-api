@@ -288,6 +288,46 @@ public sealed class AlertsTests
     }
 
     [Fact]
+    public async Task GetAlerts_WhenAnUpdateReusesTheIdentifier_KeepsTheUpdate()
+    {
+        await using var api = new ApiFactory();
+        var old = new FakeAlert("urn:1") { Event = "Old", Sent = "2026-12-24T09:00:00+03:00" };
+        api.AlertFeeds.Alerts.Add(old);
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1")
+        {
+            Event = "New",
+            Url = FakeAlertFeeds.UrlOf(old with { Id = "update" }),
+            Type = "Update",
+            Replaces = ["urn:1"],
+            ReplacedSent = old.Sent,
+        });
+
+        Assert.Equal(["New"], (await GetAlertsAsync(api, Route)).Select(alert => alert.GetProperty("event").GetString()));
+    }
+
+    [Theory]
+    [InlineData("2026-12-24T07:00:00Z")] // The same moment, in UTC.
+    [InlineData("2026-12-24T10:00:00")]
+    [InlineData("2026-12-24T10:00:01+03:00")]
+    public async Task GetAlerts_WhenAReferenceHasAnUnexpectedDate_StillCancelsTheAlert(string date)
+    {
+        await using var api = new ApiFactory();
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1"));
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:2") { Type = "Cancel", Replaces = ["urn:1"], ReplacedSent = date });
+
+        Assert.Empty(await GetAlertsAsync(api, Route));
+    }
+
+    [Fact]
+    public async Task GetAlerts_WhenAnUpdateNamesItself_KeepsIt()
+    {
+        await using var api = new ApiFactory();
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1") { Type = "Update", Replaces = ["urn:1"] });
+
+        Assert.Single(await GetAlertsAsync(api, Route));
+    }
+
+    [Fact]
     public async Task GetAlerts_LeavesOutTestsAndPrivateMessages()
     {
         await using var api = new ApiFactory();
@@ -382,6 +422,41 @@ public sealed class AlertsTests
 
         Assert.Equal(2, (await GetAlertsAsync(api, Route)).Count);
         Assert.Single(api.AlertFeeds.Requests, FakeAlertFeeds.UrlOf(quick));
+    }
+
+    [Fact]
+    public async Task GetAlerts_WhenTheFrenchFeedIsSlowAfterSuccess_ReturnsNewEnglishAlertsAtOnce()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:01:00"), ("Weather:RefreshWait", "00:00:02"));
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:fr") { Language = "fr" });
+        await GetOkAsync(api, Route);
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:new"));
+        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = async token =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("unreachable");
+        };
+        api.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        var body = await GetOkAsync(api, Route);
+
+        Assert.False(body.GetProperty("stale").GetBoolean());
+        Assert.Equal(["urn:fr", "urn:new"], body.GetProperty("alerts").EnumerateArray().Select(alert => alert.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task GetAlerts_TheFirstTime_GivesTheFrenchFeedMoreTime()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:01:00"), ("Weather:RefreshWait", "00:00:02"));
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:fr") { Language = "fr" });
+        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = async token =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(1200), token);
+            return await FakeAlertFeeds.Xml(
+                $"<rss><channel><item><link>{FakeAlertFeeds.UrlOf(api.AlertFeeds.Alerts[0])}</link></item></channel></rss>");
+        };
+
+        Assert.Single(await GetAlertsAsync(api, Route));
     }
 
     [Fact]

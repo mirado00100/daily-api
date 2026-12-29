@@ -36,6 +36,8 @@ internal sealed partial class MeteoMadagascarSource(
 
     private (Dictionary<Uri, CapMessage> Messages, DateTimeOffset RetrievedAt) _lastFrench = ([], DateTimeOffset.MinValue);
 
+    private bool _hasAnswered;
+
     public WeatherSourceCredit Credit { get; } = new(
         "Météo Madagascar",
         new Uri("http://www.meteomadagascar.mg/"),
@@ -49,6 +51,7 @@ internal sealed partial class MeteoMadagascarSource(
     {
         try
         {
+            var start = time.GetTimestamp();
             using var frenchLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var french = ReadFrenchAsync(frenchLimit.Token, cancellationToken);
             using var englishLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -67,10 +70,16 @@ internal sealed partial class MeteoMadagascarSource(
                 throw;
             }
 
-            frenchLimit.CancelAfter(options.Value.RefreshWait);
+            // Once there are known alerts, callers wait for RefreshWait at most: a slow French feed must stop well before that, or they miss new English alerts.
+            // The first time, they wait for as long as it takes, so the French feed gets more time.
+            var refreshWait = options.Value.RefreshWait;
+            var frenchTimeLeft = _hasAnswered ? (refreshWait / 2) - time.GetElapsedTime(start) : refreshWait;
+            frenchLimit.CancelAfter(frenchTimeLeft > TimeSpan.Zero ? frenchTimeLeft : TimeSpan.Zero);
             var messages = english.Concat(await french).ToDictionary();
-            var replaced = messages.Values.SelectMany(message => message.Replaces).ToHashSet(StringComparer.Ordinal);
-            return [.. messages.Values.Where(message => !replaced.Contains(message.Id)).SelectMany(message => message.Alerts)];
+            _hasAnswered = true;
+            return [.. messages.Values
+                .Where(message => !messages.Values.Any(other => other.MakesObsolete(message)))
+                .SelectMany(message => message.Alerts)];
         }
         // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

@@ -70,6 +70,9 @@ internal sealed record FakeAlert(string Id)
 
     public string[] Replaces { get; init; } = [];
 
+    /// <summary>When the replaced alerts were sent, according to this one.</summary>
+    public string ReplacedSent { get; init; } = "2026-12-24T10:00:00+03:00";
+
     public string Event { get; init; } = "Strong wind";
 
     public string Severity { get; init; } = "Moderate";
@@ -93,7 +96,7 @@ internal sealed record FakeAlert(string Id)
           <cap:status>{Status}</cap:status>
           <cap:msgType>{Type}</cap:msgType>
           <cap:scope>{Scope}</cap:scope>
-          <cap:references>{string.Join(' ', Replaces.Select(id => $"sender@example.org,{id},2026-12-24T09:00:00+03:00"))}</cap:references>
+          <cap:references>{string.Join(' ', Replaces.Select(id => $"sender@example.org,{id},{ReplacedSent}"))}</cap:references>
           <cap:info>
             <cap:language>{Language}</cap:language>
             <cap:category>Met</cap:category>

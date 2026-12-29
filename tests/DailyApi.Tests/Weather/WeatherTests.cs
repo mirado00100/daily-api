@@ -80,6 +80,22 @@ public sealed class WeatherTests
     }
 
     [Fact]
+    public async Task GetWeather_PutsFogInTheHourItIsSeen()
+    {
+        // Unlike rain, Open-Meteo gives fog and clouds for the exact time of the row.
+        await using var api = new ApiFactory();
+        var forecast = FakeOpenMeteo.Forecast();
+        forecast["hourly"]!["weather_code"]![1] = 45;
+        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(forecast);
+
+        var body = await GetOkAsync(api, Route);
+
+        Assert.Equal(
+            ["overcast", "fog", "overcast"],
+            body.GetProperty("hourly").EnumerateArray().Take(3).Select(hour => hour.GetProperty("condition").GetString()));
+    }
+
+    [Fact]
     public async Task GetWeather_WhenTheFirstHourIsOver_StartsWithThePresentOne()
     {
         // Open-Meteo does this where the time zone isn't a whole number of hours, such as in Nepal.
