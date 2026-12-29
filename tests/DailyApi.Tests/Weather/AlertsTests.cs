@@ -89,6 +89,7 @@ public sealed class AlertsTests
         Assert.Contains("`covered` is `false`", description, StringComparison.Ordinal);
         Assert.Contains("official", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Retry-After", description, StringComparison.Ordinal);
+        Assert.Contains("French feed can't be read", description, StringComparison.Ordinal);
     }
 
     // Criterion 2: "no alert" and "not covered" are different answers.
@@ -240,6 +241,18 @@ public sealed class AlertsTests
         Assert.Equal(["urn:1"], (await GetAlertsAsync(api, Route)).Select(alert => alert.GetProperty("id").GetString()));
     }
 
+    [Theory]
+    [InlineData("actual", "Public", "Alert")]
+    [InlineData("Actual", "PUBLIC", "Alert")]
+    [InlineData("Actual", "Public", "alert")]
+    public async Task GetAlerts_IgnoresCaseInTheKindOfMessage(string status, string scope, string type)
+    {
+        await using var api = new ApiFactory();
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1") { Status = status, Scope = scope, Type = type });
+
+        Assert.Single(await GetAlertsAsync(api, Route));
+    }
+
     [Fact]
     public async Task GetAlerts_WhenATestMessageIsUnreadable_StillReturnsTheOthers()
     {
@@ -351,6 +364,45 @@ public sealed class AlertsTests
     }
 
     [Fact]
+    public async Task GetAlerts_WhenAFrenchAlertIsSlow_KeepsTheOthersForTheNextRefresh()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:01:00"));
+        var quick = new FakeAlert("urn:quick") { Language = "fr" };
+        var slow = new FakeAlert("urn:slow") { Language = "fr" };
+        api.AlertFeeds.Alerts.AddRange([quick, slow]);
+        api.AlertFeeds.Overrides[FakeAlertFeeds.UrlOf(slow)] = async token =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("unreachable");
+        };
+        await GetOkAsync(api, Route);
+
+        api.AlertFeeds.Overrides.Clear();
+        api.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.Equal(2, (await GetAlertsAsync(api, Route)).Count);
+        Assert.Single(api.AlertFeeds.Requests, FakeAlertFeeds.UrlOf(quick));
+    }
+
+    [Fact]
+    public async Task GetAlerts_WhenTheEnglishFeedFails_StopsReadingTheFrenchOne()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:01:00"));
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.AlertFeeds.Overrides[FakeAlertFeeds.EnglishFeed] = _ => FakeAlertFeeds.Xml("", HttpStatusCode.InternalServerError);
+        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = async token =>
+        {
+            using var registration = token.Register(stopped.SetResult);
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("unreachable");
+        };
+
+        await AssertUnavailableAsync(api, Route);
+
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+    }
+
+    [Fact]
     public async Task GetAlerts_WhenTheFrenchFeedFailsAfterSuccess_KeepsItsLastAlertsForAnHour()
     {
         await using var api = new ApiFactory();
@@ -427,6 +479,24 @@ public sealed class AlertsTests
     }
 
     [Fact]
+    public async Task GetAlerts_WhenManyFilesAreSlow_LimitsTheWholeWaitAndNotEachFile()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:00:01"));
+        for (var i = 0; i < 24; i++)
+        {
+            var alert = new FakeAlert($"urn:{i}");
+            api.AlertFeeds.Alerts.Add(alert);
+            api.AlertFeeds.Overrides[FakeAlertFeeds.UrlOf(alert)] = async token =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+                return await FakeAlertFeeds.Xml(alert.ToXml());
+            };
+        }
+
+        await AssertUnavailableAsync(api, Route);
+    }
+
+    [Fact]
     public async Task GetAlerts_WhenAnAlertIsOnAnotherServer_DoesNotGoThere()
     {
         await using var api = new ApiFactory();
@@ -447,7 +517,7 @@ public sealed class AlertsTests
     }
 
     public static TheoryData<string> Failures =>
-        ["feed down", "feed error", "feed slow", "feed not xml", "feed is a web page", "alert missing", "alert not xml", "alert without details", "alert with bad date", "alert with a date without offset", "alert with bad polygon", "alert with a DTD"];
+        ["feed down", "feed error", "feed slow", "feed not xml", "feed is a web page", "alert missing", "alert not xml", "alert without details", "alert with bad date", "alert with a date without offset", "alert with bad polygon", "alert with a DTD", "alert with unknown status", "alert with unknown scope", "alert with unknown type"];
 
     private static void Break(ApiFactory api, string failure)
     {
@@ -473,6 +543,9 @@ public sealed class AlertsTests
             "alert with a date without offset" => (file, Answer((broken with { Onset = "2026-12-24T12:00:00" }).ToXml())),
             "alert with bad polygon" => (file, Answer((broken with { Areas = "<cap:area><cap:areaDesc>?</cap:areaDesc><cap:polygon>-18,x</cap:polygon></cap:area>" }).ToXml())),
             "alert with a DTD" => (file, Answer(broken.ToXml().Replace("<cap:alert ", "<!DOCTYPE a [<!ENTITY b \"c\">]><cap:alert ", StringComparison.Ordinal))),
+            "alert with unknown status" => (file, Answer((broken with { Status = "Real" }).ToXml())),
+            "alert with unknown scope" => (file, Answer((broken with { Scope = "Everyone" }).ToXml())),
+            "alert with unknown type" => (file, Answer((broken with { Type = "Warning" }).ToXml())),
             _ => throw new ArgumentOutOfRangeException(nameof(failure)),
         };
         if (change.Url == file)

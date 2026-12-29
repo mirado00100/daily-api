@@ -9,7 +9,8 @@ internal static class AlertEndpoints
     private const string Description = """
         Official alerts for an exact position, in their issuer's own words. Only Madagascar is covered for now.
 
-        - When `alerts` is empty, no alert is in force or announced there.
+        - When `alerts` is empty, no alert is in force or announced there, in the feeds we could read.
+        - Alerts come from an English and a French feed. When only the French feed can't be read, its last known alerts are used for a while, then left out. `stale` stays `false`.
         - When `covered` is `false`, `alerts` is `null`: we don't know, so don't show it as "no alert".
         - On a 503, we don't know either. Wait for the number of seconds in the `Retry-After` header.
 

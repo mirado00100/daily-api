@@ -23,9 +23,9 @@ internal static class WeatherEndpoints
 
     public static IServiceCollection AddWeather(this IServiceCollection services)
     {
+        services.AddSingleton<IValidateOptions<WeatherOptions>, WeatherOptionsValidator>();
         services.AddOptions<WeatherOptions>()
             .BindConfiguration("Weather")
-            .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddHttpClient(nameof(OpenMeteoSource), (provider, client) =>
             client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);

@@ -51,14 +51,24 @@ internal sealed partial class MeteoMadagascarSource(
         {
             using var frenchLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var french = ReadFrenchAsync(frenchLimit.Token, cancellationToken);
-            var english = await ReadFeedAsync("en", cancellationToken);
-            frenchLimit.CancelAfter(options.Value.RefreshWait);
-            var messages = english.Concat(await french).ToDictionary();
-            foreach (var old in _messages.Keys.Except(messages.Keys))
+            using var englishLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            // Callers may be waiting, so the limit is for the feed and all its files together. Files already read are kept for the next attempt.
+            englishLimit.CancelAfter(options.Value.Timeout);
+            Dictionary<Uri, CapMessage> english;
+            try
             {
-                _messages.TryRemove(old, out _);
+                english = await ReadFeedAsync("en", englishLimit.Token);
+            }
+            catch
+            {
+                // Left running, it could mix its files with those of the next attempt.
+                await frenchLimit.CancelAsync();
+                await french;
+                throw;
             }
 
+            frenchLimit.CancelAfter(options.Value.RefreshWait);
+            var messages = english.Concat(await french).ToDictionary();
             var replaced = messages.Values.SelectMany(message => message.Replaces).ToHashSet(StringComparer.Ordinal);
             return [.. messages.Values.Where(message => !replaced.Contains(message.Id)).SelectMany(message => message.Alerts)];
         }
@@ -104,15 +114,25 @@ internal sealed partial class MeteoMadagascarSource(
             links.Where(link => !_messages.ContainsKey(link)),
             new ParallelOptions { MaxDegreeOfParallelism = SimultaneousDownloads, CancellationToken = cancellationToken },
             async (link, token) => _messages[link] = CapMessage.Read(await ReadXmlAsync(client, link, token), language));
-        return links.ToDictionary(link => link, link => _messages[link]);
+        var messages = links.ToDictionary(link => link, link => _messages[link]);
+
+        // Only once the whole feed is read, so that a slow feed keeps its files and gets further each time.
+        foreach (var old in _messages.Keys.Where(link => IsIn(folder, link) && !messages.ContainsKey(link)))
+        {
+            _messages.TryRemove(old, out _);
+        }
+
+        return messages;
     }
 
     /// <summary>Only follows links to the feed's own folder, so that a feed can't send us elsewhere.</summary>
     private static Uri ReadLink(XElement item, string folder) =>
         Uri.TryCreate(item.Element("link")?.Value.Trim(), UriKind.Absolute, out var link)
-            && link.AbsoluteUri.StartsWith(folder, StringComparison.Ordinal)
+            && IsIn(folder, link)
             ? link
             : throw new InvalidDataException("An alert's address is missing or not in the feed's folder.");
+
+    private static bool IsIn(string folder, Uri link) => link.AbsoluteUri.StartsWith(folder, StringComparison.Ordinal);
 
     private static async Task<XDocument> ReadXmlAsync(HttpClient client, Uri uri, CancellationToken cancellationToken)
     {

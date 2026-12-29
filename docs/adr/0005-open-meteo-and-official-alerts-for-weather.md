@@ -48,7 +48,9 @@ All callers share one quota. Open-Meteo counts a request for more than 10 variab
 ## Reading the alerts
 
 - An alert that can't be read makes the whole answer unknown: the last known alerts for up to an hour, then a 503. One permanently broken alert blocks the endpoint until it leaves the feed. We prefer that to a false "no alert".
-- A slow or failing French feed never blocks the English one, because it has been silent for years. Its last known alerts are used for up to an hour, then left out.
+- A slow or failing French feed never blocks the English one, because it has been silent for years. Its last known alerts are used for up to an hour, then left out. The response doesn't show this, but the API documentation says so.
+- The English feed and all its files share one time limit, because callers may be waiting. Files already read are kept, so the next attempt gets further.
+- An unknown status, scope or message type counts as unreadable. Upper and lower case are treated the same.
 - Alerts from both feeds are all returned, since nothing reliable links the two versions of one alert. The same alert can appear twice.
 - Replaced, cancelled, test and expired alerts are left out. Alerts announced for later are kept.
 - An alert without a mapped area applies to all of Madagascar, and one without an end date is kept for 24 hours after it was sent or after the event starts, whichever is later.

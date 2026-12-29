@@ -52,7 +52,7 @@ internal sealed class WeatherOptions
     [Range(1, 1_000_000)]
     public int MaxSourceRequestsPerDay { get; set; } = 3000;
 
-    /// <summary>How long to wait for the source to answer.</summary>
+    /// <summary>How long to wait for the source to answer. For alerts, this covers the English feed and all its files together.</summary>
     [Range(typeof(TimeSpan), "00:00:00.001", "00:01:00")]
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(5);
 

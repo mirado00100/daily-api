@@ -17,18 +17,23 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
     // An offset from UTC is required: guessing it could shift an alert by hours.
     private static readonly string[] DateFormats = ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"];
 
+    // Every value that the protocol defines. Any other one is an error, since it could hide a real alert.
+    private static readonly string[] Statuses = ["Actual", "Exercise", "System", "Test", "Draft"];
+    private static readonly string[] Scopes = ["Public", "Restricted", "Private"];
+    private static readonly string[] Types = ["Alert", "Update", "Cancel", "Ack", "Error"];
+
     public static CapMessage Read(XDocument document, string defaultLanguage)
     {
         var alert = document.Root is { Name.LocalName: "alert" } root ? root : throw new InvalidDataException("This is not an alert.");
         var id = Require(alert, "identifier");
-        if (Require(alert, "status") != "Actual" || Require(alert, "scope") != "Public")
+        if (RequireOneOf(alert, "status", Statuses) != "Actual" || RequireOneOf(alert, "scope", Scopes) != "Public")
         {
             // Nobody will see it, so nothing in it may block the real alerts.
             return new CapMessage(id, [], []);
         }
 
         var sent = ReadDate(alert, "sent") ?? throw new InvalidDataException("The alert has no date.");
-        var type = Require(alert, "msgType");
+        var type = RequireOneOf(alert, "msgType", Types);
         var isCurrent = type is "Alert" or "Update";
         var details = Children(alert, "info").ToList();
         if (isCurrent && details.Count == 0)
@@ -146,4 +151,12 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
 
     private static string Require(XElement parent, string name) =>
         Find(parent, name) ?? throw new InvalidDataException($"The alert has no {name}.");
+
+    /// <summary>Ignores case, and returns the value as the protocol writes it.</summary>
+    private static string RequireOneOf(XElement parent, string name, string[] values)
+    {
+        var text = Require(parent, name);
+        return Array.Find(values, value => string.Equals(value, text, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"The alert has an unknown {name}.");
+    }
 }

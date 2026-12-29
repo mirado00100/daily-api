@@ -106,7 +106,7 @@ Set them as environment variables, for example `Currency__CacheDuration=00:30:00
 | `Weather:MaxSourceRequestsPerHour` | `1500` | The same, in any hour |
 | `Weather:MaxSourceRequestsPerDay` | `3000` | The same, in any 24 hours |
 | `Weather:RetryDelay` | `00:01:00` | How long to leave the source alone after a failure |
-| `Weather:Timeout` | `00:00:05` | How long to wait for the source |
+| `Weather:Timeout` | `00:00:05` | How long to wait for the source. For alerts, this covers the English feed and all its files together. |
 | `Weather:RefreshWait` | `00:00:01` | How long a request waits for new data when older data is known |
 | `RateLimit:RequestsPerMinute` | `60` | Requests allowed per IPv4 address or IPv6 /64 network. Behind Cloudflare, that is Cloudflare's address: see [Behind Cloudflare](#behind-cloudflare). |
 
