@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using static DailyApi.Tests.ApiCalls;
 
 namespace DailyApi.Tests.Weather;
 
@@ -82,13 +83,14 @@ public sealed class AlertsTests
     {
         await using var api = new ApiFactory();
 
-        var document = await GetOkAsync(api, "/openapi/v1.json");
+        var operation = await GetDocumentationAsync(api, Route);
 
-        var description = document.GetProperty("paths").GetProperty(Route).GetProperty("get").GetProperty("description").GetString();
+        var description = operation.GetProperty("description").GetString();
         Assert.Contains("Madagascar", description, StringComparison.Ordinal);
         Assert.Contains("`covered` is `false`", description, StringComparison.Ordinal);
         Assert.Contains("official", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Retry-After", description, StringComparison.Ordinal);
+        Assert.Contains("English feed", description, StringComparison.Ordinal);
     }
 
     // Criterion 2: "no alert" and "not covered" are different answers.
@@ -151,13 +153,8 @@ public sealed class AlertsTests
     public async Task GetAlerts_WithBadInput_Returns400NamingTheParameter(string query, string parameter)
     {
         await using var api = new ApiFactory();
-        using var client = api.CreateClient();
 
-        using var response = await client.GetAsync($"{Route}?{query}", Token);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("errors").GetProperty(parameter)[0].GetString()));
+        await AssertBadRequestAsync(api, $"{Route}?{query}", parameter);
     }
 
     // Criterion 3: only alerts for that exact place.
@@ -182,6 +179,15 @@ public sealed class AlertsTests
     [InlineData($"<cap:polygon>{FakeAlert.FarSouth}</cap:polygon><cap:polygon>{FakeAlert.AroundAntananarivo}</cap:polygon>", true)]
     [InlineData("<cap:circle>-18.9,47.5 10</cap:circle>", true)]
     [InlineData("<cap:circle>-20.5,47.5 10</cap:circle>", false)]
+    [InlineData("<cap:circle>-24,45 0</cap:circle>", true)] // A single point stands for an area that wasn't drawn.
+    [InlineData($"<cap:polygon>{FakeAlert.FarSouth}</cap:polygon><cap:circle>-24,45 0.0</cap:circle>", false)]
+    [InlineData("<cap:polygon>-24,45 -24,45 -24,45 -24,45</cap:polygon>", true)] // So does a polygon without a surface.
+    [InlineData("<cap:polygon>-24.1,45.1 -24.2,45.2 -24.3,45.3 -24.1,45.1</cap:polygon>", true)]
+    [InlineData("<cap:polygon>-24.0000,45.0000 -24.3333,45.5000 -24.6667,46.0000 -24.0000,45.0000</cap:polygon>", true)] // A line, but for rounding.
+    [InlineData("<cap:polygon>-24,45 -24,46 -25,46 -24,46 -24,45</cap:polygon>", true)] // A line drawn there and back.
+    [InlineData("<cap:polygon>-24.00,45.00 -24.00,45.01 -24.01,45.01 -24.01,45.00 -24.00,45.00</cap:polygon>", false)] // Small, about 1 km wide.
+    [InlineData($"<cap:polygon>{FakeAlert.FarSouth}</cap:polygon><cap:polygon>-24,45 -24,45 -24,45 -24,45</cap:polygon>", false)]
+    [InlineData("<cap:polygon>-24,45 -26,47 -24,47 -26,45 -24,45</cap:polygon>", false)] // Its sides cross, but it has a surface.
     [InlineData("", true)] // No shape at all: better one alert too many than a missing one.
     public async Task GetAlerts_ReadsEveryKindOfArea(string shapes, bool included)
     {
@@ -240,6 +246,18 @@ public sealed class AlertsTests
         Assert.Equal(["urn:1"], (await GetAlertsAsync(api, Route)).Select(alert => alert.GetProperty("id").GetString()));
     }
 
+    [Theory]
+    [InlineData("actual", "Public", "Alert")]
+    [InlineData("Actual", "PUBLIC", "Alert")]
+    [InlineData("Actual", "Public", "alert")]
+    public async Task GetAlerts_IgnoresCaseInTheKindOfMessage(string status, string scope, string type)
+    {
+        await using var api = new ApiFactory();
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1") { Status = status, Scope = scope, Type = type });
+
+        Assert.Single(await GetAlertsAsync(api, Route));
+    }
+
     [Fact]
     public async Task GetAlerts_WhenATestMessageIsUnreadable_StillReturnsTheOthers()
     {
@@ -272,6 +290,46 @@ public sealed class AlertsTests
         api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1"));
 
         Assert.Equal(expected, (await GetAlertsAsync(api, Route)).Select(alert => alert.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task GetAlerts_WhenAnUpdateReusesTheIdentifier_KeepsTheUpdate()
+    {
+        await using var api = new ApiFactory();
+        var old = new FakeAlert("urn:1") { Event = "Old", Sent = "2026-12-24T09:00:00+03:00" };
+        api.AlertFeeds.Alerts.Add(old);
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1")
+        {
+            Event = "New",
+            Url = FakeAlertFeeds.UrlOf(old with { Id = "update" }),
+            Type = "Update",
+            Replaces = ["urn:1"],
+            ReplacedSent = old.Sent,
+        });
+
+        Assert.Equal(["New"], (await GetAlertsAsync(api, Route)).Select(alert => alert.GetProperty("event").GetString()));
+    }
+
+    [Theory]
+    [InlineData("2026-12-24T07:00:00Z")] // The same moment, in UTC.
+    [InlineData("2026-12-24T10:00:00")]
+    [InlineData("2026-12-24T10:00:01+03:00")]
+    public async Task GetAlerts_WhenAReferenceHasAnUnexpectedDate_StillCancelsTheAlert(string date)
+    {
+        await using var api = new ApiFactory();
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1"));
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:2") { Type = "Cancel", Replaces = ["urn:1"], ReplacedSent = date });
+
+        Assert.Empty(await GetAlertsAsync(api, Route));
+    }
+
+    [Fact]
+    public async Task GetAlerts_WhenAnUpdateNamesItself_KeepsIt()
+    {
+        await using var api = new ApiFactory();
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1") { Type = "Update", Replaces = ["urn:1"] });
+
+        Assert.Single(await GetAlertsAsync(api, Route));
     }
 
     [Fact]
@@ -314,61 +372,10 @@ public sealed class AlertsTests
             (await GetAlertsAsync(api, Route)).Select(alert => alert.GetProperty("severity").GetString()));
     }
 
-    [Fact]
-    public async Task GetAlerts_WhenOnlyTheFrenchFeedFails_StillReturnsEnglishAlerts()
-    {
-        await using var api = new ApiFactory();
-        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1"));
-        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = _ => FakeAlertFeeds.Xml("", HttpStatusCode.NotFound);
-
-        Assert.Single(await GetAlertsAsync(api, Route));
-    }
-
-    [Fact]
-    public async Task GetAlerts_WhenTheFrenchFeedLinksToAnEnglishAlert_StillReturnsEnglishAlerts()
-    {
-        await using var api = new ApiFactory();
-        var english = new FakeAlert("urn:1");
-        api.AlertFeeds.Alerts.Add(english);
-        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = _ =>
-            FakeAlertFeeds.Xml($"<rss><channel><item><link>{FakeAlertFeeds.UrlOf(english)}</link></item></channel></rss>");
-
-        Assert.Single(await GetAlertsAsync(api, Route));
-    }
-
-    [Fact]
-    public async Task GetAlerts_WhenTheFrenchFeedIsSlow_DoesNotWaitForIt()
-    {
-        await using var api = new ApiFactory(("Weather:Timeout", "00:01:00"), ("Weather:RefreshWait", "00:00:00.100"));
-        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1"));
-        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = async token =>
-        {
-            await Task.Delay(Timeout.Infinite, token);
-            throw new InvalidOperationException("unreachable");
-        };
-
-        Assert.Single(await GetAlertsAsync(api, Route).WaitAsync(TimeSpan.FromSeconds(10), Token));
-    }
-
-    [Fact]
-    public async Task GetAlerts_WhenTheFrenchFeedFailsAfterSuccess_KeepsItsLastAlertsForAnHour()
-    {
-        await using var api = new ApiFactory();
-        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:fr") { Language = "fr" });
-        await GetOkAsync(api, Route);
-        api.AlertFeeds.Overrides[FakeAlertFeeds.FrenchFeed] = _ => FakeAlertFeeds.Xml("", HttpStatusCode.NotFound);
-
-        api.Clock.Advance(TimeSpan.FromMinutes(59));
-        Assert.Single(await GetAlertsAsync(api, Route));
-
-        api.Clock.Advance(TimeSpan.FromMinutes(5));
-        Assert.Empty(await GetAlertsAsync(api, Route));
-    }
-
     // Criterion 6: cache.
 
     [Fact]
-    public async Task GetAlerts_Within5Minutes_ReadsTheFeedOnceForAllPlaces()
+    public async Task GetAlerts_Within5Minutes_ReadsOnlyTheEnglishFeedAndOnceForAllPlaces()
     {
         await using var api = new ApiFactory();
 
@@ -376,7 +383,7 @@ public sealed class AlertsTests
         api.Clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
         await GetOkAsync(api, $"{Route}?latitude=-23.35&longitude=43.67&language=en");
 
-        Assert.Single(api.AlertFeeds.Requests, FakeAlertFeeds.EnglishFeed);
+        Assert.Equal([FakeAlertFeeds.EnglishFeed], api.AlertFeeds.Requests);
     }
 
     [Fact]
@@ -427,14 +434,51 @@ public sealed class AlertsTests
     }
 
     [Fact]
-    public async Task GetAlerts_WhenAnAlertIsOnAnotherServer_DoesNotGoThere()
+    public async Task GetAlerts_WhenManyFilesAreSlow_LimitsTheWholeWaitAndNotEachFile()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:00:01"));
+        for (var i = 0; i < 24; i++)
+        {
+            var alert = new FakeAlert($"urn:{i}");
+            api.AlertFeeds.Alerts.Add(alert);
+            api.AlertFeeds.Overrides[FakeAlertFeeds.UrlOf(alert)] = async token =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+                return await FakeAnswers.Xml(alert.ToXml());
+            };
+        }
+
+        await AssertUnavailableAsync(api, Route);
+    }
+
+    [Fact]
+    public async Task GetAlerts_WhenOneAlertIsSlow_KeepsTheOthersForTheNextAttempt()
+    {
+        await using var api = new ApiFactory(("Weather:Timeout", "00:00:01"));
+        var quick = new FakeAlert("urn:quick");
+        var slow = new FakeAlert("urn:slow");
+        api.AlertFeeds.Alerts.AddRange([quick, slow]);
+        api.AlertFeeds.Overrides[FakeAlertFeeds.UrlOf(slow)] = FakeAnswers.Never;
+        await AssertUnavailableAsync(api, Route);
+
+        api.AlertFeeds.Overrides.Clear();
+        api.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(2, (await GetAlertsAsync(api, Route)).Count);
+        Assert.Single(api.AlertFeeds.Requests, FakeAlertFeeds.UrlOf(quick));
+    }
+
+    [Theory]
+    [InlineData("http://169.254.169.254/latest/meta-data")]
+    [InlineData("https://cap-sources.s3.amazonaws.com/mg-meteo-fr/1.xml")]
+    public async Task GetAlerts_WhenAnAlertIsOutsideTheFeedsFolder_DoesNotGoThere(string url)
     {
         await using var api = new ApiFactory();
-        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1") { Url = "http://169.254.169.254/latest/meta-data" });
+        api.AlertFeeds.Alerts.Add(new FakeAlert("urn:1") { Url = url });
 
         await AssertUnavailableAsync(api, Route);
 
-        Assert.DoesNotContain(api.AlertFeeds.Requests, url => url.Contains("169.254", StringComparison.Ordinal));
+        Assert.DoesNotContain(url, api.AlertFeeds.Requests);
     }
 
     [Fact]
@@ -447,32 +491,30 @@ public sealed class AlertsTests
     }
 
     public static TheoryData<string> Failures =>
-        ["feed down", "feed error", "feed slow", "feed not xml", "feed is a web page", "alert missing", "alert not xml", "alert without details", "alert with bad date", "alert with a date without offset", "alert with bad polygon", "alert with a DTD"];
+        ["feed down", "feed error", "feed slow", "feed not xml", "feed is a web page", "alert missing", "alert not xml", "alert without details", "alert with bad date", "alert with a date without offset", "alert with bad polygon", "alert with a DTD", "alert with unknown status", "alert with unknown scope", "alert with unknown type"];
 
     private static void Break(ApiFactory api, string failure)
     {
         var broken = new FakeAlert("urn:broken");
         var file = FakeAlertFeeds.UrlOf(broken);
-        Func<CancellationToken, Task<HttpResponseMessage>> Answer(string body) => _ => FakeAlertFeeds.Xml(body);
+        Func<CancellationToken, Task<HttpResponseMessage>> Answer(string body) => _ => FakeAnswers.Xml(body);
         (string Url, Func<CancellationToken, Task<HttpResponseMessage>> Respond) change = failure switch
         {
             "feed down" => (FakeAlertFeeds.EnglishFeed, _ => throw new HttpRequestException("connection refused")),
-            "feed error" => (FakeAlertFeeds.EnglishFeed, _ => FakeAlertFeeds.Xml("", HttpStatusCode.InternalServerError)),
-            "feed slow" => (FakeAlertFeeds.EnglishFeed, async token =>
-            {
-                await Task.Delay(Timeout.Infinite, token);
-                throw new InvalidOperationException("unreachable");
-            }
-            ),
+            "feed error" => (FakeAlertFeeds.EnglishFeed, _ => FakeAnswers.Xml("", HttpStatusCode.InternalServerError)),
+            "feed slow" => (FakeAlertFeeds.EnglishFeed, FakeAnswers.Never),
             "feed not xml" => (FakeAlertFeeds.EnglishFeed, Answer("oops")),
             "feed is a web page" => (FakeAlertFeeds.EnglishFeed, Answer("<html><body>Moved</body></html>")),
-            "alert missing" => (file, _ => FakeAlertFeeds.Xml("", HttpStatusCode.NotFound)),
+            "alert missing" => (file, _ => FakeAnswers.Xml("", HttpStatusCode.NotFound)),
             "alert not xml" => (file, Answer("oops")),
             "alert without details" => (file, Answer("""<cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2"/>""")),
             "alert with bad date" => (file, Answer((broken with { Expires = "tomorrow" }).ToXml())),
             "alert with a date without offset" => (file, Answer((broken with { Onset = "2026-12-24T12:00:00" }).ToXml())),
             "alert with bad polygon" => (file, Answer((broken with { Areas = "<cap:area><cap:areaDesc>?</cap:areaDesc><cap:polygon>-18,x</cap:polygon></cap:area>" }).ToXml())),
             "alert with a DTD" => (file, Answer(broken.ToXml().Replace("<cap:alert ", "<!DOCTYPE a [<!ENTITY b \"c\">]><cap:alert ", StringComparison.Ordinal))),
+            "alert with unknown status" => (file, Answer((broken with { Status = "Real" }).ToXml())),
+            "alert with unknown scope" => (file, Answer((broken with { Scope = "Everyone" }).ToXml())),
+            "alert with unknown type" => (file, Answer((broken with { Type = "Warning" }).ToXml())),
             _ => throw new ArgumentOutOfRangeException(nameof(failure)),
         };
         if (change.Url == file)
@@ -483,23 +525,6 @@ public sealed class AlertsTests
         api.AlertFeeds.Overrides[change.Url] = change.Respond;
     }
 
-    private static async Task AssertUnavailableAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.NotNull(response.Headers.RetryAfter?.Delta);
-    }
-
     private static async Task<List<JsonElement>> GetAlertsAsync(ApiFactory api, string url) =>
         [.. (await GetOkAsync(api, url)).GetProperty("alerts").EnumerateArray()];
-
-    private static async Task<JsonElement> GetOkAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-    }
 }

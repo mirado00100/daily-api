@@ -6,8 +6,6 @@ public sealed class RateLimitTests
 {
     private const string Route = "/v1/currency/rates";
 
-    // Criterion 5.
-
     [Fact]
     public async Task Get_WhenOneAddressExceedsTheLimit_Returns429ForThatAddressOnly()
     {

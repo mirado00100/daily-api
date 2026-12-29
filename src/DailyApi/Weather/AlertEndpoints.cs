@@ -9,11 +9,12 @@ internal static class AlertEndpoints
     private const string Description = """
         Official alerts for an exact position, in their issuer's own words. Only Madagascar is covered for now.
 
-        - When `alerts` is empty, no alert is in force or announced there.
+        - When `alerts` is empty, no alert is in force or announced there, in the feed we read.
+        - Alerts come from Météo Madagascar's English feed. An alert published only in French is missing.
         - When `covered` is `false`, `alerts` is `null`: we don't know, so don't show it as "no alert".
         - On a 503, we don't know either. Wait for the number of seconds in the `Retry-After` header.
 
-        Alerts in the requested `language` come first, followed by those in the other one. They are never translated, so check each alert's `language`. The same alert can appear in both.
+        Alerts in the requested `language` come first, followed by the others. They are never translated, and are usually in English, so check each alert's `language`. An alert written in several languages appears once in each.
 
         This is not a warning system: alerts can arrive late or be missing. Always follow the official services.
         """;

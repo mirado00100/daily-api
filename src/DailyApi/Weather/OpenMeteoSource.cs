@@ -17,10 +17,13 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
     private const long SecondsInAnHour = 60 * 60;
     private const long SecondsInADay = 24 * SecondsInAnHour;
 
+    // Lower codes are for clouds and fog.
+    private const int FirstPrecipitationCode = 51;
+
     public WeatherSourceCredit Credit { get; } =
         OpenMeteo.CreditFor("Fields renamed and regrouped, and weather codes replaced with condition names.");
 
-    public async Task<WeatherForecast> GetForecastAsync(Coordinates coordinates, CancellationToken cancellationToken)
+    public async Task<WeatherForecast> GetForecastAsync(Coordinates coordinates)
     {
         try
         {
@@ -28,11 +31,11 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
             var uri = new Uri(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{ForecastUrl}&latitude={coordinates.Latitude}&longitude={coordinates.Longitude}"));
-            var answer = await client.GetFromJsonAsync<Answer>(uri, cancellationToken);
+            var answer = await client.GetFromJsonAsync<Answer>(uri);
             return ReadForecast(answer);
         }
-        // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // Whatever goes wrong with an outside response is the source's failure.
+        catch (Exception exception)
         {
             throw new WeatherSourceException("Open-Meteo gave no usable forecast.", SourceFailures.Classify(exception), exception);
         }
@@ -63,6 +66,7 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
 
     /// <summary>
     /// Open-Meteo gives rain, and the condition that goes with it, for the hour before each time: they come from the next row.
+    /// Clouds and fog are for the exact time, like the temperature.
     /// It can also start with an hour that is over, where the time zone isn't a whole number of hours.
     /// </summary>
     private static List<HourlyWeather> ReadHours(HourlyColumns columns, long now, TimeSpan offset)
@@ -80,12 +84,16 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
             .Select(i => new HourlyWeather(
                 ToLocal(times[i], offset),
                 temperatures[i],
-                ToCondition(codes[i + 1]),
+                ToCondition(ChooseCode(codes[i], codes[i + 1])),
                 chances[i + 1],
                 amounts[i + 1],
                 windSpeeds[i],
                 windDirections[i]))];
     }
+
+    /// <summary>When the hour is dry but the one before it wasn't, the next row is the closest known sky.</summary>
+    private static int? ChooseCode(int? atStart, int? next) =>
+        next is null or >= FirstPrecipitationCode || atStart is null or >= FirstPrecipitationCode ? next : atStart;
 
     private static List<DailyWeather> ReadDays(DailyColumns columns, TimeSpan offset)
     {

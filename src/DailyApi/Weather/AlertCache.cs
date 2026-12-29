@@ -18,8 +18,8 @@ internal sealed class AlertCache(
     public Task<SourceLookup<IReadOnlyList<MappedAlert>>> GetAsync(CancellationToken cancellationToken) =>
         GetAsync(default, cancellationToken);
 
-    protected override Task<IReadOnlyList<MappedAlert>> FetchAsync(AllAlerts key, CancellationToken cancellationToken) =>
-        source.GetAlertsAsync(cancellationToken);
+    protected override Task<IReadOnlyList<MappedAlert>> FetchAsync(AllAlerts key) =>
+        source.GetAlertsAsync();
 
     /// <summary>The only key: one source, read whole.</summary>
     internal readonly record struct AllAlerts;

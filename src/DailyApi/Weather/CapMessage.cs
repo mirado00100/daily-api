@@ -8,27 +8,36 @@ namespace DailyApi.Weather;
 /// Anything unclear in it is an error: skipping an alert could make someone think they are safe.
 /// </summary>
 /// <param name="Id">Identifier that later messages use to update or cancel this one.</param>
+/// <param name="Sent">When it was sent. Null for a test or a message for a restricted group.</param>
 /// <param name="Replaces">Identifiers of the alerts that this one updates or cancels.</param>
 /// <param name="Alerts">One for each language. Empty for a cancellation, a test or a message for a restricted group.</param>
-internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IReadOnlyList<MappedAlert> Alerts)
+internal sealed record CapMessage(string Id, DateTimeOffset? Sent, IReadOnlyList<string> Replaces, IReadOnlyList<MappedAlert> Alerts)
 {
     private const int FewestPolygonPoints = 4;
+
+    // The protocol says that an alert without a language is in English.
+    private const string DefaultLanguage = "en";
 
     // An offset from UTC is required: guessing it could shift an alert by hours.
     private static readonly string[] DateFormats = ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"];
 
-    public static CapMessage Read(XDocument document, string defaultLanguage)
+    // Every value that the protocol defines. Any other one is an error, since it could hide a real alert.
+    private static readonly string[] Statuses = ["Actual", "Exercise", "System", "Test", "Draft"];
+    private static readonly string[] Scopes = ["Public", "Restricted", "Private"];
+    private static readonly string[] Types = ["Alert", "Update", "Cancel", "Ack", "Error"];
+
+    public static CapMessage Read(XDocument document)
     {
         var alert = document.Root is { Name.LocalName: "alert" } root ? root : throw new InvalidDataException("This is not an alert.");
         var id = Require(alert, "identifier");
-        if (Require(alert, "status") != "Actual" || Require(alert, "scope") != "Public")
+        if (RequireOneOf(alert, "status", Statuses) != "Actual" || RequireOneOf(alert, "scope", Scopes) != "Public")
         {
             // Nobody will see it, so nothing in it may block the real alerts.
-            return new CapMessage(id, [], []);
+            return new CapMessage(id, null, [], []);
         }
 
         var sent = ReadDate(alert, "sent") ?? throw new InvalidDataException("The alert has no date.");
-        var type = Require(alert, "msgType");
+        var type = RequireOneOf(alert, "msgType", Types);
         var isCurrent = type is "Alert" or "Update";
         var details = Children(alert, "info").ToList();
         if (isCurrent && details.Count == 0)
@@ -38,18 +47,23 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
 
         return new CapMessage(
             id,
+            sent,
             type is "Update" or "Cancel" ? [.. ReadReplaced(alert)] : [],
-            isCurrent ? [.. details.Select(info => ReadDetails(info, id, sent, defaultLanguage))] : []);
+            isCurrent ? [.. details.Select(info => ReadDetails(info, id, sent))] : []);
     }
 
-    private static MappedAlert ReadDetails(XElement info, string id, DateTimeOffset sent, string defaultLanguage)
+    /// <summary>An update can have the same identifier as the alert it replaces. Then only the older one is out of date.</summary>
+    public bool MakesObsolete(CapMessage other) =>
+        Replaces.Contains(other.Id, StringComparer.Ordinal) && (other.Id != Id || other.Sent < Sent);
+
+    private static MappedAlert ReadDetails(XElement info, string id, DateTimeOffset sent)
     {
         var areas = Children(info, "area").ToList();
         var shapes = areas.Select(area => ReadShapes(area).ToList()).ToList();
         return new MappedAlert(
             new WeatherAlert(
                 id,
-                (Find(info, "language") ?? defaultLanguage).Split('-')[0].ToLowerInvariant(),
+                (Find(info, "language") ?? DefaultLanguage).Split('-')[0].ToLowerInvariant(),
                 Require(info, "event"),
                 ReadLevel(info, "severity", AlertSeverity.Unknown),
                 ReadLevel(info, "urgency", AlertUrgency.Unknown),
@@ -69,27 +83,35 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
 
     /// <summary>References look like "sender,identifier,date", separated by spaces.</summary>
     private static IEnumerable<string> ReadReplaced(XElement alert) =>
-        (Find(alert, "references") ?? "")
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        SplitWords(Find(alert, "references") ?? "")
             .Select(reference => reference.Split(',') is [_, var id, _]
                 ? id
                 : throw new InvalidDataException("A reference to another alert can't be read."));
 
+    /// <summary>Leaves out shapes without a surface: they would hide the alert from everyone. They stand for an area that wasn't drawn.</summary>
     private static IEnumerable<IAlertShape> ReadShapes(XElement area)
     {
         foreach (var polygon in Children(area, "polygon"))
         {
             var corners = SplitWords(polygon.Value).Select(ReadPosition).ToList();
-            yield return corners.Count >= FewestPolygonPoints
+            var shape = corners.Count >= FewestPolygonPoints
                 ? new PolygonShape(corners)
                 : throw new InvalidDataException("A polygon has too few points.");
+            if (shape.HasSurface)
+            {
+                yield return shape;
+            }
         }
 
         foreach (var circle in Children(area, "circle"))
         {
-            yield return SplitWords(circle.Value) is [var centre, var radius]
+            var shape = SplitWords(circle.Value) is [var centre, var radius]
                 ? new CircleShape(ReadPosition(centre), ReadNumber(radius, 0, double.MaxValue))
                 : throw new InvalidDataException("A circle can't be read.");
+            if (shape.RadiusInKm > 0)
+            {
+                yield return shape;
+            }
         }
     }
 
@@ -146,4 +168,12 @@ internal sealed record CapMessage(string Id, IReadOnlyList<string> Replaces, IRe
 
     private static string Require(XElement parent, string name) =>
         Find(parent, name) ?? throw new InvalidDataException($"The alert has no {name}.");
+
+    /// <summary>Ignores case, and returns the value as the protocol writes it.</summary>
+    private static string RequireOneOf(XElement parent, string name, string[] values)
+    {
+        var text = Require(parent, name);
+        return Array.Find(values, value => string.Equals(value, text, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"The alert has an unknown {name}.");
+    }
 }

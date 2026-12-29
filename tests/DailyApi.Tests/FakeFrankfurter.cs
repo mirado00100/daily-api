@@ -1,9 +1,6 @@
-using System.Net;
-using System.Text;
-
 namespace DailyApi.Tests;
 
-/// <summary>Stands in for the internet: every outgoing HTTP call of the API ends here.</summary>
+/// <summary>Stands in for Frankfurter.</summary>
 internal sealed class FakeFrankfurter : HttpMessageHandler
 {
     public const string Rates = """
@@ -20,13 +17,7 @@ internal sealed class FakeFrankfurter : HttpMessageHandler
 
     public Uri? LastUri { get; private set; }
 
-    public Func<CancellationToken, Task<HttpResponseMessage>> Respond { get; set; } = _ => Json(Rates);
-
-    public static Task<HttpResponseMessage> Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
-        Task.FromResult(new HttpResponseMessage(status)
-        {
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        });
+    public Func<CancellationToken, Task<HttpResponseMessage>> Respond { get; set; } = _ => FakeAnswers.Json(Rates);
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

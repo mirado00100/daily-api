@@ -45,18 +45,18 @@ internal sealed partial class CurrencyRateCache(
             if (_refresh.IsCompleted && IsRefreshDue())
             {
                 // Shared by all waiting requests, so no single request may cancel it. The source's timeout limits it.
-                _refresh = Task.Run(() => RefreshAsync(CancellationToken.None), CancellationToken.None);
+                _refresh = Task.Run(RefreshAsync);
             }
 
             return _refresh;
         }
     }
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    private async Task RefreshAsync()
     {
         try
         {
-            var table = await source.GetRatesAsync(cancellationToken);
+            var table = await source.GetRatesAsync();
             var now = time.GetUtcNow();
             _state = new State(table, now, NextAttempt: now + options.Value.CacheDuration);
         }
