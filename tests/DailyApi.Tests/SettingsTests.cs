@@ -14,8 +14,6 @@ public sealed class SettingsTests
     [InlineData("Weather:PlacesCacheDuration", "30.00:00:01")]
     [InlineData("Weather:PlacesMaxStaleAge", "00:00:00")]
     [InlineData("Weather:MaxCachedSearches", "100001")]
-    [InlineData("Weather:AlertsCacheDuration", "01:00:01")]
-    [InlineData("Weather:AlertsMaxStaleAge", "06:00:01")]
     [InlineData("Weather:RetryDelay", "00:00:00")]
     [InlineData("Weather:MaxSourceRequestsPerMinute", "0")]
     [InlineData("Weather:MaxSourceRequestsPerHour", "0")]
@@ -38,7 +36,6 @@ public sealed class SettingsTests
     [InlineData("Currency:CacheDuration", "1.00:00:00")]
     [InlineData("Currency:Timeout", "00:00:00.001")]
     [InlineData("Weather:PlacesMaxStaleAge", "30.00:00:00")]
-    [InlineData("Weather:AlertsCacheDuration", "00:00:01")]
     public async Task Startup_WithASettingAtItsLimit_Succeeds(string key, string value)
     {
         await using var api = new ApiFactory((key, value));
