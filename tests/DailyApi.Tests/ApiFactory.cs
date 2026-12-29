@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace DailyApi.Tests;
 
@@ -16,11 +17,15 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
 
     public FakeOpenMeteo OpenMeteo { get; } = new();
 
-    public FakeOpenMeteo OpenMeteoPlaces { get; } = new() { Respond = _ => FakeOpenMeteo.Json(FakeOpenMeteo.Places) };
+    public FakeOpenMeteo OpenMeteoPlaces { get; } = new() { Respond = _ => FakeAnswers.Json(FakeOpenMeteo.Places) };
 
     public FakeAlertFeeds AlertFeeds { get; } = new();
 
     public FakeClock Clock { get; } = new();
+
+    /// <summary>The same API, whose logs the test can read.</summary>
+    public WebApplicationFactory<Program> WithLogs(RecordedLogs logs) =>
+        WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs)));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -32,12 +37,20 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         builder.ConfigureServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
-            services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => Frankfurter));
+            services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => new NoInternet()));
+            services.AddHttpClient("FrankfurterSource").ConfigurePrimaryHttpMessageHandler(() => Frankfurter);
             services.AddHttpClient("OpenMeteoSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteo);
             services.AddHttpClient("OpenMeteoPlaceSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteoPlaces);
             services.AddHttpClient("MeteoMadagascarSource").ConfigurePrimaryHttpMessageHandler(() => AlertFeeds);
             services.AddSingleton<IStartupFilter, ClientIpFilter>();
         });
+    }
+
+    /// <summary>Tests never use the internet: a source without a fake fails and says so.</summary>
+    private sealed class NoInternet : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException($"No fake answers for {request.RequestUri}.");
     }
 
     /// <summary>The in-memory server has no network address, so tests give one in a header.</summary>

@@ -9,5 +9,5 @@ internal interface IAlertSource
 
     /// <returns>Every alert that was not replaced or cancelled, including those that are over.</returns>
     /// <exception cref="WeatherSourceException">The source is down, too slow, or an alert can't be read.</exception>
-    Task<IReadOnlyList<MappedAlert>> GetAlertsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<MappedAlert>> GetAlertsAsync();
 }

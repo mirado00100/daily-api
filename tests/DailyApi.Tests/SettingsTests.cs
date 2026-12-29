@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Logging;
-
 namespace DailyApi.Tests;
 
 /// <summary>A bad setting must stop the API at startup, not surprise its callers later.</summary>
@@ -29,7 +26,7 @@ public sealed class SettingsTests
     {
         await using var api = new ApiFactory((key, value));
         using var logs = new RecordedLogs();
-        await using var logged = api.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs)));
+        await using var logged = api.WithLogs(logs);
 
         // The test host may dispose the API before reading its error, so only the log always tells the cause.
         Assert.ThrowsAny<Exception>(() => logged.CreateClient());

@@ -23,7 +23,7 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
     public WeatherSourceCredit Credit { get; } =
         OpenMeteo.CreditFor("Fields renamed and regrouped, and weather codes replaced with condition names.");
 
-    public async Task<WeatherForecast> GetForecastAsync(Coordinates coordinates, CancellationToken cancellationToken)
+    public async Task<WeatherForecast> GetForecastAsync(Coordinates coordinates)
     {
         try
         {
@@ -31,11 +31,11 @@ internal sealed class OpenMeteoSource(IHttpClientFactory clients) : IWeatherSour
             var uri = new Uri(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{ForecastUrl}&latitude={coordinates.Latitude}&longitude={coordinates.Longitude}"));
-            var answer = await client.GetFromJsonAsync<Answer>(uri, cancellationToken);
+            var answer = await client.GetFromJsonAsync<Answer>(uri);
             return ReadForecast(answer);
         }
-        // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // Whatever goes wrong with an outside response is the source's failure.
+        catch (Exception exception)
         {
             throw new WeatherSourceException("Open-Meteo gave no usable forecast.", SourceFailures.Classify(exception), exception);
         }

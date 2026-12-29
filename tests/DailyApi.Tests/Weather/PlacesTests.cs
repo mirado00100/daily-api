@@ -1,8 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Web;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Logging;
+using static DailyApi.Tests.ApiCalls;
 
 namespace DailyApi.Tests.Weather;
 
@@ -65,7 +64,7 @@ public sealed class PlacesTests
     public async Task GetPlaces_WhenNothingMatches_ReturnsAnEmptyList()
     {
         await using var api = new ApiFactory();
-        api.OpenMeteoPlaces.Respond = _ => FakeOpenMeteo.Json("""{"generationtime_ms":0.4}""");
+        api.OpenMeteoPlaces.Respond = _ => FakeAnswers.Json("""{"generationtime_ms":0.4}""");
 
         var body = await GetOkAsync(api, $"{Route}?name=Zzzzqqq");
 
@@ -77,7 +76,7 @@ public sealed class PlacesTests
     public async Task GetPlaces_WhenSomeMatchesAreUnusable_KeepsTheOthers()
     {
         await using var api = new ApiFactory();
-        api.OpenMeteoPlaces.Respond = _ => FakeOpenMeteo.Json("""
+        api.OpenMeteoPlaces.Respond = _ => FakeAnswers.Json("""
             {"results":[null, {}, {"name":"No position"}, {"name":"Off the map","latitude":91,"longitude":0},
              {"latitude":1,"longitude":1}, {"name":"Paris","latitude":48.85341,"longitude":2.3488}]}
             """);
@@ -95,9 +94,9 @@ public sealed class PlacesTests
     {
         await using var api = new ApiFactory();
 
-        var document = await GetOkAsync(api, "/openapi/v1.json");
+        var operation = await GetDocumentationAsync(api, Route);
 
-        var description = document.GetProperty("paths").GetProperty(Route).GetProperty("get").GetProperty("description").GetString();
+        var description = operation.GetProperty("description").GetString();
         Assert.Contains("non-commercial", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("https://open-meteo.com/", description, StringComparison.Ordinal);
         Assert.Contains("https://www.geonames.org/", description, StringComparison.Ordinal);
@@ -141,6 +140,8 @@ public sealed class PlacesTests
         await using var api = new ApiFactory();
 
         await AssertBadRequestAsync(api, $"{Route}?{query}", parameter);
+
+        Assert.Equal(0, api.OpenMeteoPlaces.Calls);
     }
 
     [Fact]
@@ -151,7 +152,9 @@ public sealed class PlacesTests
         await GetOkAsync(api, $"{Route}?name={new string('a', 100)}");
         api.Clock.Advance(TimeSpan.FromMinutes(1));
 
-        await AssertBadRequestAsync(api, $"{Route}?name={new string('a', 101)}", "name", sourceCalls: 1);
+        await AssertBadRequestAsync(api, $"{Route}?name={new string('a', 101)}", "name");
+
+        Assert.Equal(1, api.OpenMeteoPlaces.Calls);
     }
 
     // Criterion 3: cache.
@@ -196,7 +199,7 @@ public sealed class PlacesTests
     public async Task GetPlaces_WhenNothingMatched_RemembersIt()
     {
         await using var api = new ApiFactory();
-        api.OpenMeteoPlaces.Respond = _ => FakeOpenMeteo.Json("{}");
+        api.OpenMeteoPlaces.Respond = _ => FakeAnswers.Json("{}");
 
         await GetOkAsync(api, Paris);
         await GetOkAsync(api, Paris);
@@ -319,7 +322,7 @@ public sealed class PlacesTests
     {
         await using var api = new ApiFactory();
         using var logs = new RecordedLogs();
-        await using var logged = api.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs)));
+        await using var logged = api.WithLogs(logs);
         using var client = logged.CreateClient();
 
         using var success = await client.GetAsync($"{Route}?name=Ambohimanga", Token);
@@ -336,48 +339,13 @@ public sealed class PlacesTests
     private static Func<CancellationToken, Task<HttpResponseMessage>> FailureNamed(string name) => name switch
     {
         "down" => _ => throw new HttpRequestException("connection refused"),
-        "error" => _ => FakeOpenMeteo.Json("{}", HttpStatusCode.TooManyRequests),
-        "slow" => async token =>
-        {
-            await Task.Delay(Timeout.Infinite, token);
-            throw new InvalidOperationException("unreachable");
-        }
-        ,
-        "not json" => _ => FakeOpenMeteo.Json("<html>"),
-        "null" => _ => FakeOpenMeteo.Json("null"),
-        "no usable row" => _ => FakeOpenMeteo.Json("""{"results":[{"title":"Paris","lat":48.85,"lon":2.35}]}"""),
-        "error with status 200" => _ => FakeOpenMeteo.Json("""{"error":true,"reason":"Something went wrong."}"""),
-        "wrong shape" => _ => FakeOpenMeteo.Json("""{"results":"none"}"""),
+        "error" => _ => FakeAnswers.Json("{}", HttpStatusCode.TooManyRequests),
+        "slow" => FakeAnswers.Never,
+        "not json" => _ => FakeAnswers.Json("<html>"),
+        "null" => _ => FakeAnswers.Json("null"),
+        "no usable row" => _ => FakeAnswers.Json("""{"results":[{"title":"Paris","lat":48.85,"lon":2.35}]}"""),
+        "error with status 200" => _ => FakeAnswers.Json("""{"error":true,"reason":"Something went wrong."}"""),
+        "wrong shape" => _ => FakeAnswers.Json("""{"results":"none"}"""),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
-
-    private static async Task AssertBadRequestAsync(ApiFactory api, string url, string parameter, int sourceCalls = 0)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("errors").GetProperty(parameter)[0].GetString()));
-        Assert.Equal(sourceCalls, api.OpenMeteoPlaces.Calls);
-    }
-
-    /// <returns>How long the response asks to wait.</returns>
-    private static async Task<TimeSpan> AssertUnavailableAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.NotNull(response.Headers.RetryAfter?.Delta);
-        return response.Headers.RetryAfter.Delta.Value;
-    }
-
-    private static async Task<JsonElement> GetOkAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-    }
 }

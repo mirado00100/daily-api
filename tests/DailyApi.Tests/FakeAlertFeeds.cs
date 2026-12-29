@@ -1,17 +1,15 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security;
-using System.Text;
 
 namespace DailyApi.Tests;
 
-/// <summary>Stands in for Météo Madagascar's two alert feeds, and the files they link to.</summary>
+/// <summary>Stands in for Météo Madagascar's English alert feed, and the files it links to.</summary>
 internal sealed class FakeAlertFeeds : HttpMessageHandler
 {
-    public const string EnglishFeed = Host + "/mg-meteo-en/rss.xml";
-    public const string FrenchFeed = Host + "/mg-meteo-fr/rss.xml";
+    public const string EnglishFeed = Folder + "rss.xml";
 
-    private const string Host = "https://cap-sources.s3.amazonaws.com";
+    private const string Folder = "https://cap-sources.s3.amazonaws.com/mg-meteo-en/";
 
     private readonly ConcurrentQueue<string> _requests = new();
 
@@ -22,10 +20,7 @@ internal sealed class FakeAlertFeeds : HttpMessageHandler
     /// <summary>Answers to give in place of the normal ones, by address.</summary>
     public Dictionary<string, Func<CancellationToken, Task<HttpResponseMessage>>> Overrides { get; } = [];
 
-    public static Task<HttpResponseMessage> Xml(string body, HttpStatusCode status = HttpStatusCode.OK) =>
-        Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "text/xml") });
-
-    public static string UrlOf(FakeAlert alert) => alert.Url ?? $"{Host}/mg-meteo-{alert.Language}/{alert.Id}.xml";
+    public static string UrlOf(FakeAlert alert) => alert.Url ?? $"{Folder}{alert.Id}.xml";
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -38,16 +33,14 @@ internal sealed class FakeAlertFeeds : HttpMessageHandler
 
         return url switch
         {
-            EnglishFeed => Xml(Feed("en")),
-            FrenchFeed => Xml(Feed("fr")),
-            _ => Alerts.Find(alert => UrlOf(alert) == url) is { } found ? Xml(found.ToXml()) : Xml("", HttpStatusCode.NotFound),
+            EnglishFeed => FakeAnswers.Xml(Feed()),
+            _ => Alerts.Find(alert => UrlOf(alert) == url) is { } found ? FakeAnswers.Xml(found.ToXml()) : FakeAnswers.Xml("", HttpStatusCode.NotFound),
         };
     }
 
-    private string Feed(string language)
+    private string Feed()
     {
-        var items = Alerts.Where(alert => alert.Language == language)
-            .Select(alert => $"<item><title>{alert.Event}</title><link>{SecurityElement.Escape(UrlOf(alert))}</link></item>");
+        var items = Alerts.Select(alert => $"<item><title>{alert.Event}</title><link>{SecurityElement.Escape(UrlOf(alert))}</link></item>");
         return $"""<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Alerts</title>{string.Concat(items)}</channel></rss>""";
     }
 }

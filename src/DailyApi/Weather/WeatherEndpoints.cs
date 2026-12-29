@@ -27,15 +27,13 @@ internal static class WeatherEndpoints
         services.AddOptions<WeatherOptions>()
             .BindConfiguration("Weather")
             .ValidateOnStart();
-        services.AddHttpClient(nameof(OpenMeteoSource), (provider, client) =>
-            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
+        services.AddHttpClient(nameof(OpenMeteoSource), SetTimeout);
         services.AddSingleton<IWeatherSource, OpenMeteoSource>();
-        services.AddHttpClient(nameof(OpenMeteoPlaceSource), (provider, client) =>
-            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
+        services.AddHttpClient(nameof(OpenMeteoPlaceSource), SetTimeout);
         services.AddSingleton<IPlaceSource, OpenMeteoPlaceSource>();
         services.AddHttpClient(nameof(MeteoMadagascarSource), (provider, client) =>
         {
-            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout;
+            SetTimeout(provider, client);
             client.MaxResponseContentBufferSize = MeteoMadagascarSource.MaxFileSize;
         })
         // A redirect could lead outside the feeds' folders, where nothing says that an alert is official.
@@ -94,4 +92,7 @@ internal static class WeatherEndpoints
             cached.RetrievedAt,
             cached.IsStale));
     }
+
+    private static void SetTimeout(IServiceProvider provider, HttpClient client) =>
+        client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout;
 }
