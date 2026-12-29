@@ -13,9 +13,9 @@ internal static class CurrencyEndpoints
 
     public static IServiceCollection AddCurrency(this IServiceCollection services)
     {
+        services.AddSingleton<IValidateOptions<CurrencyOptions>, CurrencyOptionsValidator>();
         services.AddOptions<CurrencyOptions>()
             .BindConfiguration("Currency")
-            .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddHttpClient(nameof(FrankfurterSource), (provider, client) =>
             client.Timeout = provider.GetRequiredService<IOptions<CurrencyOptions>>().Value.Timeout);

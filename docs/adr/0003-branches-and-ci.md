@@ -4,7 +4,7 @@ Date: 2026-12-25. Status: accepted.
 
 ## Context
 
-Changes need an automatic check before they reach `main`. The project will be deployed and used by a mobile app, so finished work and released work must stay apart.
+Changes need an automatic check before they reach `main`. The project will be deployed and used by clients, so finished work and released work must stay apart.
 
 ## Decision
 

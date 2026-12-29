@@ -11,16 +11,16 @@ internal sealed partial class FrankfurterSource(IHttpClientFactory clients, ILog
 
     public CurrencySourceCredit Credit { get; } = new("Frankfurter", new Uri("https://frankfurter.dev"));
 
-    public async Task<RateTable> GetRatesAsync(CancellationToken cancellationToken)
+    public async Task<RateTable> GetRatesAsync()
     {
         try
         {
             using var client = clients.CreateClient(nameof(FrankfurterSource));
-            var rows = await client.GetFromJsonAsync<List<Row?>>(RatesUri, cancellationToken) ?? [];
+            var rows = await client.GetFromJsonAsync<List<Row?>>(RatesUri) ?? [];
             return new RateTable(ReadRates(rows));
         }
-        // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // Whatever goes wrong with an outside response is the source's failure.
+        catch (Exception exception)
         {
             throw new CurrencySourceException("Frankfurter gave no usable rates.", exception);
         }

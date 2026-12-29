@@ -1,6 +1,6 @@
 # 1. One application with a folder per domain
 
-Date: 2026-12-24. Status: accepted.
+Date: 2026-12-24. Status: accepted, except the list of domains, which [ADR 7](0007-only-currency-and-weather.md) replaces.
 
 ## Context
 
