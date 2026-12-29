@@ -98,9 +98,15 @@ internal sealed record CapMessage(string Id, DateTimeOffset? Sent, IReadOnlyList
 
         foreach (var circle in Children(area, "circle"))
         {
-            yield return SplitWords(circle.Value) is [var centre, var radius]
+            var shape = SplitWords(circle.Value) is [var centre, var radius]
                 ? new CircleShape(ReadPosition(centre), ReadNumber(radius, 0, double.MaxValue))
                 : throw new InvalidDataException("A circle can't be read.");
+
+            // A single point would hide the alert from everyone. It stands for an area that wasn't drawn.
+            if (shape.RadiusInKm > 0)
+            {
+                yield return shape;
+            }
         }
     }
 

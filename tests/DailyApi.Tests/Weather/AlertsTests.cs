@@ -183,6 +183,8 @@ public sealed class AlertsTests
     [InlineData($"<cap:polygon>{FakeAlert.FarSouth}</cap:polygon><cap:polygon>{FakeAlert.AroundAntananarivo}</cap:polygon>", true)]
     [InlineData("<cap:circle>-18.9,47.5 10</cap:circle>", true)]
     [InlineData("<cap:circle>-20.5,47.5 10</cap:circle>", false)]
+    [InlineData("<cap:circle>-24,45 0</cap:circle>", true)] // A single point stands for an area that wasn't drawn.
+    [InlineData($"<cap:polygon>{FakeAlert.FarSouth}</cap:polygon><cap:circle>-24,45 0.0</cap:circle>", false)]
     [InlineData("", true)] // No shape at all: better one alert too many than a missing one.
     public async Task GetAlerts_ReadsEveryKindOfArea(string shapes, bool included)
     {

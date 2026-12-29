@@ -54,7 +54,8 @@ All callers share one quota. Open-Meteo counts a request for more than 10 variab
 - Alerts from both feeds are all returned, since nothing reliable links the two versions of one alert. The same alert can appear twice.
 - A message replaces those whose identifier it refers to. If it has the same identifier itself, it replaces only the older ones. The sender and date in a reference are ignored, so a mistake in them can't keep a cancelled alert or block the endpoint.
 - Replaced, cancelled, test and expired alerts are left out. Alerts announced for later are kept.
-- An alert without a mapped area applies to all of Madagascar, and one without an end date is kept for 24 hours after it was sent or after the event starts, whichever is later.
+- An alert without a mapped area applies to all of Madagascar. A circle with a radius of 0 is a single point, so it counts as no area.
+- An alert without an end date is kept for 24 hours after it was sent or after the event starts, whichever is later.
 - The area we call covered is a simple outline of Madagascar and its seas, drawn by hand around the areas of real alerts, without Mayotte, the Comoros or Réunion.
 - Links in a feed are followed only inside that feed's own folder, and redirects are refused.
 
