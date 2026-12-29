@@ -120,7 +120,7 @@ internal abstract partial class SourceCache<TKey, T>(
             {
                 quota.Pause();
             }
-            else if (exception.Failure != SourceFailure.ThisRequest)
+            else if (exception.Failure == SourceFailure.WholeService)
             {
                 Pause();
             }

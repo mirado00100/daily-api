@@ -25,7 +25,7 @@ internal sealed class OpenMeteoPlaceSource(IHttpClientFactory clients) : IPlaceS
         // Whatever goes wrong with an outside response is the source's failure.
         catch (Exception exception)
         {
-            throw new WeatherSourceException("Open-Meteo gave no usable places.", SourceFailures.Classify(exception), exception);
+            throw new WeatherSourceException("Open-Meteo gave no usable places.", OpenMeteo.Classify(exception), exception);
         }
     }
 
