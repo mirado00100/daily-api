@@ -19,8 +19,6 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
 
     public FakeOpenMeteo OpenMeteoPlaces { get; } = new() { Respond = _ => FakeAnswers.Json(FakeOpenMeteo.Places) };
 
-    public FakeAlertFeeds AlertFeeds { get; } = new();
-
     public FakeClock Clock { get; } = new();
 
     /// <summary>The same API, whose logs the test can read.</summary>
@@ -41,7 +39,6 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
             services.AddHttpClient("FrankfurterSource").ConfigurePrimaryHttpMessageHandler(() => Frankfurter);
             services.AddHttpClient("OpenMeteoSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteo);
             services.AddHttpClient("OpenMeteoPlaceSource").ConfigurePrimaryHttpMessageHandler(() => OpenMeteoPlaces);
-            services.AddHttpClient("MeteoMadagascarSource").ConfigurePrimaryHttpMessageHandler(() => AlertFeeds);
             services.AddSingleton<IStartupFilter, ClientIpFilter>();
         });
     }

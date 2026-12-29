@@ -20,6 +20,18 @@ public sealed class DocumentationTests
     }
 
     [Fact]
+    public async Task OpenApi_ListsOnlyTheEssentialEndpoints()
+    {
+        await using var api = new ApiFactory();
+
+        var paths = (await GetOkAsync(api, "/openapi/v1.json")).GetProperty("paths").EnumerateObject();
+
+        Assert.Equal(
+            ["/v1/currency/rates", "/v1/weather", "/v1/weather/places"],
+            paths.Select(path => path.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Docs_ShowsThePageToTryTheApi()
     {
         await using var api = new ApiFactory();

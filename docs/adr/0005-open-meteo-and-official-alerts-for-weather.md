@@ -1,6 +1,6 @@
 # 5. Open-Meteo for weather, official feeds for alerts
 
-Date: 2026-12-28. Status: accepted.
+Date: 2026-12-28. Status: accepted, except everything about alerts, which [ADR 7](0007-only-currency-and-weather.md) removes for now.
 
 ## Context
 
