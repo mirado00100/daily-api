@@ -13,12 +13,12 @@ internal static class PositionQuery
     private const double MaxLatitude = 90;
     private const double MaxLongitude = 180;
 
-    private static readonly Position Antananarivo = new(-18.91, 47.54);
+    private static readonly Coordinates Antananarivo = new(-18.91, 47.54);
 
-    public static Position Read(string? latitude, string? longitude, Dictionary<string, string[]> errors) =>
+    public static Coordinates Read(string? latitude, string? longitude, Dictionary<string, string[]> errors) =>
         string.IsNullOrWhiteSpace(latitude) && string.IsNullOrWhiteSpace(longitude)
             ? Antananarivo
-            : new Position(
+            : new Coordinates(
                 ReadDegrees(latitude, "latitude", MaxLatitude, errors),
                 ReadDegrees(longitude, "longitude", MaxLongitude, errors));
 

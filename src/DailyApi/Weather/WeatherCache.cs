@@ -16,6 +16,6 @@ internal sealed class WeatherCache(
         time,
         logger)
 {
-    protected override Task<WeatherForecast> FetchAsync(Coordinates key, CancellationToken cancellationToken) =>
-        source.GetForecastAsync(key, cancellationToken);
+    protected override Task<WeatherForecast> FetchAsync(Coordinates key) =>
+        source.GetForecastAsync(key);
 }

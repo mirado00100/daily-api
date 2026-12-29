@@ -23,25 +23,14 @@ internal static class WeatherEndpoints
 
     public static IServiceCollection AddWeather(this IServiceCollection services)
     {
+        services.AddSingleton<IValidateOptions<WeatherOptions>, WeatherOptionsValidator>();
         services.AddOptions<WeatherOptions>()
             .BindConfiguration("Weather")
-            .ValidateDataAnnotations()
             .ValidateOnStart();
-        services.AddHttpClient(nameof(OpenMeteoSource), (provider, client) =>
-            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
+        services.AddHttpClient(nameof(OpenMeteoSource), SetTimeout);
         services.AddSingleton<IWeatherSource, OpenMeteoSource>();
-        services.AddHttpClient(nameof(OpenMeteoPlaceSource), (provider, client) =>
-            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout);
+        services.AddHttpClient(nameof(OpenMeteoPlaceSource), SetTimeout);
         services.AddSingleton<IPlaceSource, OpenMeteoPlaceSource>();
-        services.AddHttpClient(nameof(MeteoMadagascarSource), (provider, client) =>
-        {
-            client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout;
-            client.MaxResponseContentBufferSize = MeteoMadagascarSource.MaxFileSize;
-        })
-        // A redirect could lead outside the feeds' folders, where nothing says that an alert is official.
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
-        services.AddSingleton<IAlertSource, MeteoMadagascarSource>();
-        services.AddSingleton<AlertCache>();
         services.AddSingleton<SourceQuota>();
         services.AddSingleton<PlaceCache>();
         services.AddSingleton<WeatherCache>();
@@ -58,7 +47,6 @@ internal static class WeatherEndpoints
             .AddOpenApiOperationTransformer(PositionQuery.Describe)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         weather.MapPlaceEndpoints();
-        weather.MapAlertEndpoints();
     }
 
     private static async Task<Results<Ok<WeatherResponse>, ValidationProblem, ProblemHttpResult>> GetWeatherAsync(
@@ -70,13 +58,12 @@ internal static class WeatherEndpoints
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
-        var position = PositionQuery.Read(latitude, longitude, errors);
+        var coordinates = PositionQuery.Read(latitude, longitude, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var coordinates = new Coordinates(position.Latitude, position.Longitude);
         var lookup = await cache.GetAsync(coordinates, cancellationToken);
         if (lookup.Found is not { } cached)
         {
@@ -94,4 +81,7 @@ internal static class WeatherEndpoints
             cached.RetrievedAt,
             cached.IsStale));
     }
+
+    private static void SetTimeout(IServiceProvider provider, HttpClient client) =>
+        client.Timeout = provider.GetRequiredService<IOptions<WeatherOptions>>().Value.Timeout;
 }

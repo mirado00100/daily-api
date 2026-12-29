@@ -14,18 +14,18 @@ internal sealed class OpenMeteoPlaceSource(IHttpClientFactory clients) : IPlaceS
         new WeatherSourceCredit("GeoNames", new Uri("https://www.geonames.org/"), OpenMeteo.Licence, OpenMeteo.LicenceUrl, Changes),
     ];
 
-    public async Task<IReadOnlyList<Place>> FindAsync(PlaceSearch search, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Place>> FindAsync(PlaceSearch search)
     {
         try
         {
             using var client = clients.CreateClient(nameof(OpenMeteoPlaceSource));
             var uri = new Uri($"{SearchUrl}&language={search.Language}&name={Uri.EscapeDataString(search.Name)}");
-            return ReadPlaces(await client.GetFromJsonAsync<Answer>(uri, cancellationToken));
+            return ReadPlaces(await client.GetFromJsonAsync<Answer>(uri));
         }
-        // Whatever goes wrong with an outside response is the source's failure, except our caller cancelling.
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // Whatever goes wrong with an outside response is the source's failure.
+        catch (Exception exception)
         {
-            throw new WeatherSourceException("Open-Meteo gave no usable places.", SourceFailures.Classify(exception), exception);
+            throw new WeatherSourceException("Open-Meteo gave no usable places.", OpenMeteo.Classify(exception), exception);
         }
     }
 

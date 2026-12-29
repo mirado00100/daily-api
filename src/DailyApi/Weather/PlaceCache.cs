@@ -16,6 +16,6 @@ internal sealed class PlaceCache(
         time,
         logger)
 {
-    protected override Task<IReadOnlyList<Place>> FetchAsync(PlaceSearch key, CancellationToken cancellationToken) =>
-        source.FindAsync(key, cancellationToken);
+    protected override Task<IReadOnlyList<Place>> FetchAsync(PlaceSearch key) =>
+        source.FindAsync(key);
 }

@@ -3,8 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Web;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Logging;
+using static DailyApi.Tests.ApiCalls;
 
 namespace DailyApi.Tests.Weather;
 
@@ -66,7 +65,7 @@ public sealed class WeatherTests
         forecast["hourly"]!["precipitation"]![1] = 5.5;
         forecast["hourly"]!["precipitation_probability"]![1] = 99;
         forecast["hourly"]!["weather_code"]![1] = 65;
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(forecast);
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(forecast);
 
         var body = await GetOkAsync(api, Route);
 
@@ -80,13 +79,29 @@ public sealed class WeatherTests
     }
 
     [Fact]
+    public async Task GetWeather_PutsFogInTheHourItIsSeen()
+    {
+        // Unlike rain, Open-Meteo gives fog and clouds for the exact time of the row.
+        await using var api = new ApiFactory();
+        var forecast = FakeOpenMeteo.Forecast();
+        forecast["hourly"]!["weather_code"]![1] = 45;
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(forecast);
+
+        var body = await GetOkAsync(api, Route);
+
+        Assert.Equal(
+            ["overcast", "fog", "overcast"],
+            body.GetProperty("hourly").EnumerateArray().Take(3).Select(hour => hour.GetProperty("condition").GetString()));
+    }
+
+    [Fact]
     public async Task GetWeather_WhenTheFirstHourIsOver_StartsWithThePresentOne()
     {
         // Open-Meteo does this where the time zone isn't a whole number of hours, such as in Nepal.
         await using var api = new ApiFactory();
         var forecast = FakeOpenMeteo.Forecast();
         forecast["current"]!["time"] = new DateTimeOffset(2026, 12, 24, 19, 0, 0, TimeSpan.FromHours(3)).ToUnixTimeSeconds();
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(forecast);
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(forecast);
 
         var body = await GetOkAsync(api, Route);
 
@@ -137,9 +152,9 @@ public sealed class WeatherTests
     {
         await using var api = new ApiFactory();
 
-        var document = await GetOkAsync(api, "/openapi/v1.json");
+        var operation = await GetDocumentationAsync(api, Route);
 
-        var description = document.GetProperty("paths").GetProperty(Route).GetProperty("get").GetProperty("description").GetString();
+        var description = operation.GetProperty("description").GetString();
         Assert.Contains("non-commercial", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("https://open-meteo.com/", description, StringComparison.Ordinal);
         Assert.Contains("https://creativecommons.org/licenses/by/4.0/", description, StringComparison.Ordinal);
@@ -152,9 +167,9 @@ public sealed class WeatherTests
     {
         await using var api = new ApiFactory();
 
-        var document = await GetOkAsync(api, "/openapi/v1.json");
+        var operation = await GetDocumentationAsync(api, Route);
 
-        var schemas = document.GetProperty("paths").GetProperty(Route).GetProperty("get").GetProperty("parameters").EnumerateArray()
+        var schemas = operation.GetProperty("parameters").EnumerateArray()
             .ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("schema"));
         Assert.Equal("number", schemas["latitude"].GetProperty("type").GetString());
         Assert.Equal(-90, schemas["latitude"].GetProperty("minimum").GetDouble());
@@ -197,7 +212,7 @@ public sealed class WeatherTests
     public async Task GetWeather_TranslatesEverySourceCodeToOurOwn(int code, string condition)
     {
         await using var api = new ApiFactory();
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(ForecastWith("current", "weather_code", code));
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(ForecastWith("current", "weather_code", code));
 
         var body = await GetOkAsync(api, Route);
 
@@ -210,7 +225,7 @@ public sealed class WeatherTests
         await using var api = new ApiFactory();
         var forecast = FakeOpenMeteo.Forecast();
         forecast["hourly"]!["precipitation_probability"]![2] = null; // Covers the hour that starts at row 1.
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(forecast);
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(forecast);
 
         var body = await GetOkAsync(api, Route);
 
@@ -229,7 +244,7 @@ public sealed class WeatherTests
         var midnight = forecast["daily"]!["time"]![0]!.GetValue<long>();
         forecast["daily"]!["sunrise"]![0] = midnight;
         forecast["daily"]!["sunset"]![0] = midnight + (hoursOfSun * 3600);
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(forecast);
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(forecast);
 
         var body = await GetOkAsync(api, Route);
 
@@ -263,7 +278,7 @@ public sealed class WeatherTests
             forecast["hourly"]!["time"]![i] = start.AddDays(1).AddHours(i).ToUnixTimeSeconds();
         }
 
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(forecast);
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(forecast);
 
         var body = await GetOkAsync(api, Paris);
 
@@ -324,14 +339,9 @@ public sealed class WeatherTests
     public async Task GetWeather_WithBadCoordinates_Returns400NamingTheParameter(string query, string parameter)
     {
         await using var api = new ApiFactory();
-        using var client = api.CreateClient();
 
-        using var response = await client.GetAsync($"{Route}?{query}", Token);
+        await AssertBadRequestAsync(api, $"{Route}?{query}", parameter);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("errors").GetProperty(parameter)[0].GetString()));
         Assert.Equal(0, api.OpenMeteo.Calls);
     }
 
@@ -447,7 +457,7 @@ public sealed class WeatherTests
         api.OpenMeteo.Respond = async _ =>
         {
             await release.Task;
-            return await FakeOpenMeteo.Json(FakeOpenMeteo.Forecast());
+            return await FakeAnswers.Json(FakeOpenMeteo.Forecast());
         };
 
         var requests = Enumerable.Range(0, 10).Select(_ => GetOkAsync(api, Route)).ToList();
@@ -519,7 +529,7 @@ public sealed class WeatherTests
         await AssertUnavailableAsync(api, Route);
         Assert.Equal(1, api.OpenMeteo.Calls);
 
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(FakeOpenMeteo.Forecast());
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(FakeOpenMeteo.Forecast());
         api.Clock.Advance(TimeSpan.FromMinutes(1));
         var body = await GetOkAsync(api, Route);
 
@@ -537,7 +547,7 @@ public sealed class WeatherTests
         {
             started.TrySetResult();
             await release.Task.WaitAsync(token);
-            return await FakeOpenMeteo.Json(FakeOpenMeteo.Forecast());
+            return await FakeAnswers.Json(FakeOpenMeteo.Forecast());
         };
         using var client = api.CreateClient();
         using var impatience = new CancellationTokenSource();
@@ -583,7 +593,7 @@ public sealed class WeatherTests
         Assert.Equal(TimeSpan.FromSeconds(15), await AssertUnavailableAsync(api, Lima));
         Assert.Equal(1, api.OpenMeteo.Calls);
 
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(FakeOpenMeteo.Forecast());
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(FakeOpenMeteo.Forecast());
         api.Clock.Advance(TimeSpan.FromSeconds(15));
         await GetOkAsync(api, Tokyo);
     }
@@ -594,7 +604,7 @@ public sealed class WeatherTests
         await using var api = new ApiFactory();
         api.OpenMeteo.Respond = FailureNamed("no days");
         await AssertUnavailableAsync(api, Paris);
-        api.OpenMeteo.Respond = _ => FakeOpenMeteo.Json(FakeOpenMeteo.Forecast());
+        api.OpenMeteo.Respond = _ => FakeAnswers.Json(FakeOpenMeteo.Forecast());
 
         await GetOkAsync(api, Tokyo);
     }
@@ -684,7 +694,7 @@ public sealed class WeatherTests
     {
         await using var api = new ApiFactory();
         using var logs = new RecordedLogs();
-        await using var logged = api.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs)));
+        await using var logged = api.WithLogs(logs);
         using var client = logged.CreateClient();
 
         using var success = await client.GetAsync($"{Route}?latitude=48.8534&longitude=2.3488", Token);
@@ -702,22 +712,17 @@ public sealed class WeatherTests
     private static Func<CancellationToken, Task<HttpResponseMessage>> FailureNamed(string name) => name switch
     {
         "down" => _ => throw new HttpRequestException("connection refused"),
-        "error" => _ => FakeOpenMeteo.Json("""{"error":true,"reason":"Daily API request limit exceeded."}""", HttpStatusCode.TooManyRequests),
+        "error" => _ => FakeAnswers.Json("""{"error":true,"reason":"Daily API request limit exceeded."}""", HttpStatusCode.TooManyRequests),
         "cut off" => _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CutOffStream()) }),
-        "server error" => _ => FakeOpenMeteo.Json("{}", HttpStatusCode.InternalServerError),
-        "slow" => async token =>
-        {
-            await Task.Delay(Timeout.Infinite, token);
-            throw new InvalidOperationException("unreachable");
-        }
-        ,
-        "not json" => _ => FakeOpenMeteo.Json("<html>"),
-        "null" => _ => FakeOpenMeteo.Json("null"),
-        "empty" => _ => FakeOpenMeteo.Json("{}"),
-        "no current" => _ => FakeOpenMeteo.Json(ForecastWithout("current")),
-        "no hours" => _ => FakeOpenMeteo.Json(ForecastWithout("hourly")),
-        "uneven hours" => _ => FakeOpenMeteo.Json(ForecastWith("hourly", "temperature_2m", new JsonArray(20.5))),
-        "no days" => _ => FakeOpenMeteo.Json(ForecastWithout("daily")),
+        "server error" => _ => FakeAnswers.Json("{}", HttpStatusCode.InternalServerError),
+        "slow" => FakeAnswers.Never,
+        "not json" => _ => FakeAnswers.Json("<html>"),
+        "null" => _ => FakeAnswers.Json("null"),
+        "empty" => _ => FakeAnswers.Json("{}"),
+        "no current" => _ => FakeAnswers.Json(ForecastWithout("current")),
+        "no hours" => _ => FakeAnswers.Json(ForecastWithout("hourly")),
+        "uneven hours" => _ => FakeAnswers.Json(ForecastWith("hourly", "temperature_2m", new JsonArray(20.5))),
+        "no days" => _ => FakeAnswers.Json(ForecastWithout("daily")),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
@@ -750,24 +755,5 @@ public sealed class WeatherTests
         Assert.Equal(latitude, query["latitude"]);
         Assert.Equal(longitude, query["longitude"]);
         Assert.Equal("unixtime", query["timeformat"]);
-    }
-
-    /// <returns>How long the response asks to wait.</returns>
-    private static async Task<TimeSpan> AssertUnavailableAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.NotNull(response.Headers.RetryAfter?.Delta);
-        return response.Headers.RetryAfter.Delta.Value;
-    }
-
-    private static async Task<JsonElement> GetOkAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
     }
 }

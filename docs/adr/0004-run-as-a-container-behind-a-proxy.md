@@ -17,5 +17,5 @@ The API must be easy to move from one host to another. Hosts usually put a proxy
 
 - Any host works if it runs containers and its proxy calls the API from a private address.
 - Port 8080 must not be reachable from the internet. Otherwise a visitor could invent an address and avoid the rate limit.
-- With a second proxy in front, such as a CDN, the last address is that proxy's. Its visitors would share limits until this is configured.
+- With a second proxy in front, such as a CDN, the last address is that proxy's. Its visitors then share limits, unless that proxy limits each of them. [ADR 6](0006-cloudflare-in-front-of-the-server.md) does this with Cloudflare.
 - A source that is down doesn't take the API offline, but `/health` doesn't show the failure either.

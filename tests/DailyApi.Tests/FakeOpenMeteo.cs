@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -26,13 +24,15 @@ internal sealed class FakeOpenMeteo : HttpMessageHandler
 
     private const int HourlyRows = 50;
 
+    private static readonly string DefaultForecast = Forecast().ToJsonString();
+
     private readonly ConcurrentQueue<Uri> _requests = new();
 
     public IReadOnlyCollection<Uri> Requests => _requests;
 
     public int Calls => _requests.Count;
 
-    public Func<CancellationToken, Task<HttpResponseMessage>> Respond { get; set; } = _ => Json(Forecast());
+    public Func<CancellationToken, Task<HttpResponseMessage>> Respond { get; set; } = _ => FakeAnswers.Json(DefaultForecast);
 
     /// <summary>A complete answer: the current conditions, 50 hourly rows and 7 days, as Open-Meteo sends them.</summary>
     public static JsonObject Forecast()
@@ -79,14 +79,6 @@ internal sealed class FakeOpenMeteo : HttpMessageHandler
             },
         };
     }
-
-    public static Task<HttpResponseMessage> Json(JsonObject body) => Json(body.ToJsonString());
-
-    public static Task<HttpResponseMessage> Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
-        Task.FromResult(new HttpResponseMessage(status)
-        {
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        });
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

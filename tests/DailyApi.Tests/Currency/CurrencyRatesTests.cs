@@ -1,5 +1,5 @@
 using System.Net;
-using System.Text.Json;
+using static DailyApi.Tests.ApiCalls;
 
 namespace DailyApi.Tests.Currency;
 
@@ -51,7 +51,7 @@ public sealed class CurrencyRatesTests
     public async Task GetRates_WhenDivisionIsEndless_RoundsToSixSignificantDigits()
     {
         await using var api = new ApiFactory();
-        api.Frankfurter.Respond = _ => FakeFrankfurter.Json("""
+        api.Frankfurter.Respond = _ => FakeAnswers.Json("""
             [{"date":"2026-12-24","base":"EUR","quote":"MGA","rate":4941.01},
              {"date":"2026-12-24","base":"EUR","quote":"USD","rate":1.0683}]
             """);
@@ -84,14 +84,10 @@ public sealed class CurrencyRatesTests
     public async Task GetRates_WithBadCode_Returns400NamingTheProblem(string query, string parameter, string mention)
     {
         await using var api = new ApiFactory();
-        using var client = api.CreateClient();
 
-        using var response = await client.GetAsync($"{Route}?{query}", Token);
+        var problem = await AssertBadRequestAsync(api, $"{Route}?{query}", parameter);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-        Assert.Contains(mention, body.GetProperty("errors").GetProperty(parameter)[0].GetString(), StringComparison.Ordinal);
+        Assert.Contains(mention, problem, StringComparison.Ordinal);
     }
 
     // Criterion 3: cache.
@@ -129,7 +125,7 @@ public sealed class CurrencyRatesTests
         api.Frankfurter.Respond = async _ =>
         {
             await release.Task;
-            return await FakeFrankfurter.Json(FakeFrankfurter.Rates);
+            return await FakeAnswers.Json(FakeFrankfurter.Rates);
         };
 
         var requests = Enumerable.Range(0, 10).Select(_ => GetOkAsync(api, Route)).ToList();
@@ -184,7 +180,7 @@ public sealed class CurrencyRatesTests
         await GetOkAsync(api, Route);
         Assert.Equal(2, api.Frankfurter.Calls);
 
-        api.Frankfurter.Respond = _ => FakeFrankfurter.Json(FakeFrankfurter.Rates);
+        api.Frankfurter.Respond = _ => FakeAnswers.Json(FakeFrankfurter.Rates);
         api.Clock.Advance(TimeSpan.FromMinutes(1));
         var body = await GetOkAsync(api, Route);
 
@@ -196,16 +192,21 @@ public sealed class CurrencyRatesTests
     public async Task GetRates_WhenClientGivesUp_FinishesTheSameCallForTheNextOne()
     {
         await using var api = new ApiFactory();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         api.Frankfurter.Respond = async token =>
         {
+            started.TrySetResult();
             await release.Task.WaitAsync(token);
-            return await FakeFrankfurter.Json(FakeFrankfurter.Rates);
+            return await FakeAnswers.Json(FakeFrankfurter.Rates);
         };
         using var client = api.CreateClient();
-        using var impatience = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        using var impatience = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAsync(Route, impatience.Token));
+        var abandoned = client.GetAsync(Route, impatience.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await impatience.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned);
         var next = GetOkAsync(api, Route);
         release.SetResult();
         await next;
@@ -230,7 +231,7 @@ public sealed class CurrencyRatesTests
     public async Task GetRates_WhenSomeRowsAreUnusable_KeepsTheOthers()
     {
         await using var api = new ApiFactory();
-        api.Frankfurter.Respond = _ => FakeFrankfurter.Json("""
+        api.Frankfurter.Respond = _ => FakeAnswers.Json("""
             [null, {}, {"date":"2026-12-24","quote":"ABC","rate":0},
              {"date":"2026-12-24","quote":"MGA","rate":5000},
              {"date":"2026-12-24","quote":"MGA","rate":1}]
@@ -246,33 +247,20 @@ public sealed class CurrencyRatesTests
     private static Func<CancellationToken, Task<HttpResponseMessage>> FailureNamed(string name) => name switch
     {
         "down" => _ => throw new HttpRequestException("connection refused"),
-        "error" => _ => FakeFrankfurter.Json("{}", HttpStatusCode.InternalServerError),
-        "slow" => async token =>
-        {
-            await Task.Delay(Timeout.Infinite, token);
-            throw new InvalidOperationException("unreachable");
-        }
-        ,
-        "not json" => _ => FakeFrankfurter.Json("<html>"),
-        "empty" => _ => FakeFrankfurter.Json("[]"),
-        "null" => _ => FakeFrankfurter.Json("[null]"),
-        "missing fields" => _ => FakeFrankfurter.Json("[{}]"),
-        "zero rate" => _ => FakeFrankfurter.Json("""[{"date":"2026-12-24","base":"EUR","quote":"MGA","rate":0}]"""),
+        "error" => _ => FakeAnswers.Json("{}", HttpStatusCode.InternalServerError),
+        "slow" => FakeAnswers.Never,
+        "not json" => _ => FakeAnswers.Json("<html>"),
+        "empty" => _ => FakeAnswers.Json("[]"),
+        "null" => _ => FakeAnswers.Json("[null]"),
+        "missing fields" => _ => FakeAnswers.Json("[{}]"),
+        "zero rate" => _ => FakeAnswers.Json("""[{"date":"2026-12-24","base":"EUR","quote":"MGA","rate":0}]"""),
         "unknown charset" => async _ =>
         {
-            var response = await FakeFrankfurter.Json(FakeFrankfurter.Rates);
+            var response = await FakeAnswers.Json(FakeFrankfurter.Rates);
             response.Content.Headers.ContentType = new("application/json") { CharSet = "bogus" };
             return response;
         }
         ,
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
-
-    private static async Task<JsonElement> GetOkAsync(ApiFactory api, string url)
-    {
-        using var client = api.CreateClient();
-        using var response = await client.GetAsync(url, Token);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
-    }
 }

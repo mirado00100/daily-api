@@ -8,7 +8,7 @@ internal abstract partial class SourceCache<TKey, T>(
     string sourceName,
     CacheRules rules,
     WeatherOptions options,
-    SourceQuota? quota,
+    SourceQuota quota,
     TimeProvider time,
     ILogger logger)
     where TKey : struct, IEquatable<TKey>
@@ -44,7 +44,7 @@ internal abstract partial class SourceCache<TKey, T>(
     }
 
     /// <exception cref="WeatherSourceException">The source is down, too slow, or sent unusable data.</exception>
-    protected abstract Task<T> FetchAsync(TKey key, CancellationToken cancellationToken);
+    protected abstract Task<T> FetchAsync(TKey key);
 
     private Entry Use(TKey key)
     {
@@ -92,16 +92,16 @@ internal abstract partial class SourceCache<TKey, T>(
             if (entry.Refresh.IsCompleted && IsRefreshDue(entry))
             {
                 // Shared by all waiting requests, so no single request may cancel it. The source's timeout limits it.
-                entry.Refresh = Task.Run(() => RefreshAsync(entry, CancellationToken.None), CancellationToken.None);
+                entry.Refresh = Task.Run(() => RefreshAsync(entry));
             }
 
             return entry.Refresh;
         }
     }
 
-    private async Task RefreshAsync(Entry entry, CancellationToken cancellationToken)
+    private async Task RefreshAsync(Entry entry)
     {
-        if ((FindPauseEnd() ?? quota?.TryTake()) is { } allowedAt)
+        if ((FindPauseEnd() ?? quota.TryTake()) is { } allowedAt)
         {
             entry.State = entry.State with { NextAttempt = allowedAt };
             return;
@@ -109,18 +109,18 @@ internal abstract partial class SourceCache<TKey, T>(
 
         try
         {
-            var value = await FetchAsync(entry.Key, cancellationToken);
+            var value = await FetchAsync(entry.Key);
             var now = time.GetUtcNow();
             entry.State = new State(value, now, NextAttempt: now + rules.Duration);
             MarkAsKnown(entry);
         }
         catch (WeatherSourceException exception)
         {
-            if (exception.Failure == SourceFailure.QuotaExceeded && quota is not null)
+            if (exception.Failure == SourceFailure.QuotaExceeded)
             {
                 quota.Pause();
             }
-            else if (exception.Failure != SourceFailure.ThisRequest)
+            else if (exception.Failure == SourceFailure.WholeService)
             {
                 Pause();
             }
